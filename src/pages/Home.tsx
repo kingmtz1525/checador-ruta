@@ -48,6 +48,7 @@ import {
   baseEditSavePayload,
   cancelBaseEdit,
   selectBase,
+  setBaseDraftFromCoords,
   startBaseEditing,
   updateBaseDraft,
 } from '../lib/baseEdit'
@@ -795,6 +796,15 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     setBaseEdit((prev) => cancelBaseEdit(prev))
   }
 
+  /** "Ubicar" en el diálogo: coordenadas pegadas de Google Maps; el
+   *  marcador salta a esa posición como borrador (sin guardar
+   *  todavía; se guarda con Guardar). */
+  function handleBaseCoords(name: string, coords: LatLng) {
+    const group = groupBasesByName(basesState).find((g) => g.name === name)
+    if (!group) return
+    setBaseEdit((prev) => setBaseDraftFromCoords(prev, coords, { lat: group.lat, lng: group.lng }))
+  }
+
   /** Vuelve a cargar los recorridos guardados de todas las rutas. */
   async function reloadPaths() {
     const allPaths = await fetchAllRoutePaths(allRoutes.map((x) => x.id))
@@ -1315,6 +1325,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           onBaseEditStart={(name) => handleBaseEditStart(name)}
           onBaseSave={(name) => void handleBaseSave(name)}
           onBaseCancel={() => handleBaseCancel()}
+          onBaseCoords={(name, coords) => handleBaseCoords(name, coords)}
         />
         {fullMapOpen && (
           <div className="map-full-overlay" role="dialog" aria-label="Mapa completo">
@@ -1365,6 +1376,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           onBaseEditStart={(name) => handleBaseEditStart(name)}
           onBaseSave={(name) => void handleBaseSave(name)}
           onBaseCancel={() => handleBaseCancel()}
+          onBaseCoords={(name, coords) => handleBaseCoords(name, coords)}
         />
             </div>
           </div>

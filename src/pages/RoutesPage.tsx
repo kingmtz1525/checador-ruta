@@ -12,6 +12,49 @@ import {
   updateBase,
 } from '../lib/data'
 import type { Base, BaseSide, Checkpoint, CheckpointDirection, Route, UserLevel } from '../lib/checador'
+import { parseGoogleMapsCoords } from '../lib/coords'
+
+/** Pegar las coordenadas copiadas de Google Maps: "Ubicar" las pone en
+ *  los campos de latitud y longitud (esos son los que se guardan). */
+function CoordsPasteField({ onLocate }: { onLocate: (coords: { lat: number; lng: number }) => void }) {
+  const [text, setText] = useState('')
+  const [invalid, setInvalid] = useState(false)
+
+  function handleLocate() {
+    const parsed = parseGoogleMapsCoords(text)
+    if (!parsed) {
+      setInvalid(true)
+      return
+    }
+    setInvalid(false)
+    onLocate(parsed)
+  }
+
+  return (
+    <Field
+      label="Coordenadas de Google Maps"
+      hint="En Google Maps mantén presionado el punto, copia las coordenadas y pégalas aquí (p. ej. 20.08189, -98.37034)."
+    >
+      <div className="row">
+        <input
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value)
+            setInvalid(false)
+          }}
+          inputMode="text"
+          placeholder="20.08189, -98.37034"
+        />
+        <Button onClick={handleLocate} disabled={!text.trim()}>
+          Ubicar
+        </Button>
+      </div>
+      {invalid && (
+        <span className="bad">Coordenadas no válidas. Pégalas como 20.08189, -98.37034</span>
+      )}
+    </Field>
+  )
+}
 
 export default function RoutesPage({ userId, level }: { userId: string; level: UserLevel }) {
   const isOwner = level === 'dueno'
@@ -27,6 +70,8 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
   const [baseSide, setBaseSide] = useState<BaseSide>('central')
   const [baseLat, setBaseLat] = useState('')
   const [baseLng, setBaseLng] = useState('')
+  // Para limpiar el campo de coordenadas pegadas tras agregar una base.
+  const [baseFormKey, setBaseFormKey] = useState(0)
   // Edición de una base (solo el dueño): nombre y coordenadas. El
   // extremo (Central/Destino) no se cambia: es lo que la hace ser
   // CENTRAL o destino.
@@ -108,6 +153,7 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
       setBaseName('')
       setBaseLat('')
       setBaseLng('')
+      setBaseFormKey((k) => k + 1)
       setBases(await fetchBases(selectedId))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error de conexión')
@@ -281,6 +327,12 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
                           placeholder="-98.3594"
                         />
                       </Field>
+                      <CoordsPasteField
+                        onLocate={(coords) => {
+                          setEditBaseLat(String(coords.lat))
+                          setEditBaseLng(String(coords.lng))
+                        }}
+                      />
                       <Button onClick={handleSaveBase} disabled={!editBaseName.trim()}>
                         Guardar
                       </Button>
@@ -351,6 +403,13 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
               <Field label="Longitud (opcional)">
                 <input value={baseLng} onChange={(e) => setBaseLng(e.target.value)} inputMode="decimal" placeholder="-98.3594" />
               </Field>
+              <CoordsPasteField
+                key={baseFormKey}
+                onLocate={(coords) => {
+                  setBaseLat(String(coords.lat))
+                  setBaseLng(String(coords.lng))
+                }}
+              />
               <Button onClick={handleAddBase} disabled={!baseName.trim()}>
                 Agregar base
               </Button>

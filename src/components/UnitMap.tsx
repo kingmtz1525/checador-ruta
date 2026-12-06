@@ -10,12 +10,13 @@
 // efecto y los marcadores se sincronizan en otro, para que React 18
 // StrictMode (doble montaje en desarrollo) no deje dos mapas.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import '../map.css'
 import type { LatLng } from '../lib/gps'
 import type { UnitDayStatus } from '../lib/crossing'
+import { parseGoogleMapsCoords } from '../lib/coords'
 import { checkpointLine, lineBearingAndLength } from '../lib/crossing'
 import { MAP_LAYERS, loadMapLayer, mapLayerById, saveMapLayer } from '../lib/mapLayers'
 import type { MapLayerId } from '../lib/mapLayers'
@@ -106,6 +107,9 @@ interface UnitMapProps {
   onBaseSave?: (name: string) => void
   /** "Cancelar" en el diálogo: descarta el movimiento. */
   onBaseCancel?: () => void
+  /** "Ubicar" en el diálogo: coordenadas pegadas de Google Maps; el
+   *  marcador salta a esa posición como borrador (sin guardar). */
+  onBaseCoords?: (name: string, coords: LatLng) => void
   /** Recorridos guardados por ruta (polilíneas). */
   routePaths?: MapRoutePath[]
   /** Borrador del recorrido que se está marcando (null cuando no se
@@ -163,6 +167,62 @@ function baseIcon(base: MapBase): L.DivIcon {
     iconSize: [90, 24],
     iconAnchor: [45, 6],
   })
+}
+
+/** Campo para pegar las coordenadas copiadas de Google Maps en el
+ *  diálogo de una base: "Ubicar" pone el marcador en esa posición
+ *  como borrador (sin guardar todavía; se guarda con Guardar). */
+function BaseCoordsField({ onLocate }: { onLocate: (coords: LatLng) => void }) {
+  const inputId = useId()
+  const [text, setText] = useState('')
+  const [invalid, setInvalid] = useState(false)
+
+  function handleLocate() {
+    const parsed = parseGoogleMapsCoords(text)
+    if (!parsed) {
+      setInvalid(true)
+      return
+    }
+    setInvalid(false)
+    onLocate(parsed)
+  }
+
+  return (
+    <div className="um-base-coords">
+      <label className="um-base-coords-label" htmlFor={inputId}>
+        Coordenadas de Google Maps
+      </label>
+      <div className="um-base-coords-row">
+        <input
+          id={inputId}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value)
+            setInvalid(false)
+          }}
+          inputMode="text"
+          placeholder="20.08189, -98.37034"
+        />
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={handleLocate}
+          disabled={!text.trim()}
+        >
+          Ubicar
+        </button>
+      </div>
+      <span className="um-base-coords-help">
+        En Google Maps mantén presionado el punto, copia las coordenadas y pégalas aquí (p. ej.
+        20.08189, -98.37034).
+      </span>
+      {invalid && (
+        <span className="um-base-coords-error">
+          Coordenadas no válidas. Pégalas como 20.08189, -98.37034
+        </span>
+      )}
+    </div>
+  )
 }
 
 /** Punto de paso del borrador de recorrido: círculo azul con su número. */
@@ -225,6 +285,7 @@ export default function UnitMap({
   onBaseEditStart,
   onBaseSave,
   onBaseCancel,
+  onBaseCoords,
   routePaths = [],
   draftPath = null,
   onDraftPointDragged,
@@ -752,6 +813,10 @@ export default function UnitMap({
               Cancelar
             </button>
           </div>
+          <BaseCoordsField
+            key={baseEdit.name}
+            onLocate={(coords) => onBaseCoords?.(baseEdit.name, coords)}
+          />
         </div>
       )}
     </div>

@@ -7,6 +7,7 @@ import {
   baseEditSavePayload,
   cancelBaseEdit,
   selectBase,
+  setBaseDraftFromCoords,
   startBaseEditing,
   updateBaseDraft,
 } from './baseEdit'
@@ -75,6 +76,26 @@ describe('updateBaseDraft', () => {
       status: 'selected',
       name: 'CENTRAL',
     })
+  })
+})
+
+describe('setBaseDraftFromCoords', () => {
+  const pasted = { lat: 20.08189, lng: -98.37034 }
+
+  it('desde seleccionada entra en edición con el borrador en las coordenadas pegadas', () => {
+    const state = setBaseDraftFromCoords(selectBase(IDLE_BASE_EDIT, 'CENTRAL'), pasted, CENTRAL)
+    expect(state).toEqual({ status: 'editing', name: 'CENTRAL', draft: pasted, saved: CENTRAL })
+  })
+
+  it('si ya se está editando, mueve el borrador sin tocar lo guardado', () => {
+    const editing = startBaseEditing(selectBase(IDLE_BASE_EDIT, 'CENTRAL'), CENTRAL)
+    const state = setBaseDraftFromCoords(editing, pasted, CENTRAL)
+    expect(state).toEqual({ status: 'editing', name: 'CENTRAL', draft: pasted, saved: CENTRAL })
+    expect(baseEditSavePayload(state)).toEqual({ name: 'CENTRAL', lat: 20.08189, lng: -98.37034 })
+  })
+
+  it('sin selección no hace nada', () => {
+    expect(setBaseDraftFromCoords(IDLE_BASE_EDIT, pasted, CENTRAL)).toBe(IDLE_BASE_EDIT)
   })
 })
 

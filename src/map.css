@@ -298,6 +298,43 @@
   justify-content: center;
 }
 
+/* Campo de coordenadas de Google Maps dentro del diálogo de base. */
+.um-base-coords {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+  text-align: left;
+}
+
+.um-base-coords-label {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.um-base-coords-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.um-base-coords-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.um-base-coords-help {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.um-base-coords-error {
+  font-size: 12px;
+  color: var(--err);
+  font-weight: 600;
+}
+
 /* Mapa completo: overlay fijo a toda la pantalla. El mapa llena el
  * espacio que queda bajo la cabecera. */
 .map-full-overlay {

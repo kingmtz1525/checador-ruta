@@ -39,6 +39,24 @@ export function updateBaseDraft(state: BaseEditState, draft: LatLng): BaseEditSt
   return { ...state, draft: { ...draft } }
 }
 
+/** Poner el borrador en las coordenadas pegadas de Google Maps: si la
+ *  base está seleccionada, entra en edición con el borrador en esas
+ *  coordenadas (el marcador salta ahí en pantalla, sin guardar
+ *  todavía); si ya se está editando, solo mueve el borrador. */
+export function setBaseDraftFromCoords(
+  state: BaseEditState,
+  coords: LatLng,
+  saved: LatLng,
+): BaseEditState {
+  if (state.status === 'selected') {
+    return { status: 'editing', name: state.name, draft: { ...coords }, saved: { ...saved } }
+  }
+  if (state.status === 'editing') {
+    return { ...state, draft: { ...coords } }
+  }
+  return state
+}
+
 /** "Cancelar": descarta el borrador y cierra el diálogo; el marcador
  *  vuelve a su posición guardada. */
 export function cancelBaseEdit(_state: BaseEditState): BaseEditState {
