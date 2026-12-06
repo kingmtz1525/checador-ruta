@@ -18,7 +18,7 @@ import type { LatLng } from '../lib/gps'
 import type { UnitDayStatus } from '../lib/crossing'
 import { parseGoogleMapsCoords } from '../lib/coords'
 import { checkpointLine, lineBearingAndLength } from '../lib/crossing'
-import { MAP_LAYERS, loadMapLayer, mapLayerById, saveMapLayer } from '../lib/mapLayers'
+import { MAP_LAYERS, mapLayerById } from '../lib/mapLayers'
 import type { MapLayerId } from '../lib/mapLayers'
 import type { BaseEditState } from '../lib/baseEdit'
 
@@ -70,6 +70,12 @@ interface UnitMapProps {
   bases: MapBase[]
   /** Centro inicial del mapa (el corredor CENTRAL–destino). */
   center: LatLng
+  /** Capa activa del mapa: la lleva Home (una sola fuente de verdad
+   *  para el mapa normal y el completo, recordada en localStorage). */
+  layerId: MapLayerId
+  /** Al cambiar de capa en el selector: Home la guarda y la pasa a
+   *  los dos mapas. */
+  onLayerChange: (id: MapLayerId) => void
   /** ¿Se pueden arrastrar las metas? (el dueño y los checadores con
    *  acceso a la ruta; RLS decide en el servidor si el cambio se guarda). */
   canDrag: boolean
@@ -268,6 +274,8 @@ export default function UnitMap({
   checkpoints,
   bases,
   center,
+  layerId,
+  onLayerChange,
   canDrag,
   onCheckpointDragged,
   onCheckpointLineChanged,
@@ -301,8 +309,7 @@ export default function UnitMap({
   const baseMarkers = useRef(new Map<string, L.Marker>())
   const pendingMarker = useRef<L.Marker | null>(null)
   const [map, setMap] = useState<L.Map | null>(null)
-  // Capa del mapa: satélite por defecto (se recuerda en localStorage).
-  const [layerId, setLayerId] = useState<MapLayerId>(() => loadMapLayer())
+  // La capa la lleva Home (prop): los dos mapas muestran la misma.
   const dragCallback = useRef(onCheckpointDragged)
   const lineCallback = useRef(onCheckpointLineChanged)
   const canDragRef = useRef(canDrag)
@@ -379,8 +386,8 @@ export default function UnitMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Capa base del mapa (satélite, calles o claro): se cambia sin
-  // recrear el mapa y se recuerda en localStorage.
+  // Capa base del mapa (satélite de Esri o calles de OSM): se cambia
+  // sin recrear el mapa. Home la recuerda en localStorage.
   useEffect(() => {
     if (!map) return
     const old = tileLayerRef.current
@@ -392,7 +399,6 @@ export default function UnitMap({
     })
     layer.addTo(map)
     tileLayerRef.current = layer
-    saveMapLayer(layerId)
   }, [map, layerId])
 
   // Marcador del punto nuevo pendiente de confirmar.
@@ -772,7 +778,7 @@ export default function UnitMap({
             key={l.id}
             type="button"
             className={`um-layer-btn${l.id === layerId ? ' um-layer-btn--on' : ''}`}
-            onClick={() => setLayerId(l.id)}
+            onClick={() => onLayerChange(l.id)}
             aria-pressed={l.id === layerId}
           >
             {l.label}

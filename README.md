@@ -70,16 +70,11 @@ Las posiciones las reporta el celular del chofer desde la app.
 
 ## Mapa en vivo (Tablero)
 
-- **Mapa**: Leaflet en el Tablero. Con la llave de MapTiler (plan Free,
-  variable `VITE_MAPTILER_KEY`), las capas son **Satélite** (MapTiler
-  híbrido: satélite con nombres, por defecto) y **Calles** (MapTiler);
-  sin llave, las gratis sin llave de siempre quedan como respaldo:
-  **Satélite Esri** (Esri World Imagery), **Calles OSM** (OpenStreetMap)
-  y **Claro** (CartoDB Positron). El botón de capa está arriba a la
-  derecha del mapa y la elección se recuerda en el teléfono. La llave se
-  pone en `.env` (local) y como variable de entorno en Cloudflare Pages
-  (ver `.env.example`); nunca va en el repo (`.env` está en .gitignore).
-  Las unidades del rol del día son marcadores con su número; el color es
+- **Mapa**: Leaflet en el Tablero, con dos capas gratuitas sin llave:
+  **Satélite Esri** (Esri World Imagery, por defecto) y **Calles OSM**
+  (OpenStreetMap). El botón de capa está arriba a la derecha del mapa
+  (uno solo, igual en el mapa normal y en el completo) y la elección se
+  recuerda en el teléfono. Las unidades del rol del día son marcadores con su número; el color es
   su estado del día (verde a tiempo, rojo tarde, azul temprano, gris sin
   checadas). Los puntos de checada son METAS con bandera a cuadros y su
   LÍNEA de lado a lado de la carretera; CENTRAL y los destinos salen como
@@ -141,5 +136,4 @@ npm run lint
 npm run dev
 ```
 
-Las variables están en `.env` (URL y clave pública de Supabase, y la
-llave opcional de MapTiler para el mapa; ver `.env.example`).
+Las variables están en `.env` (URL y clave pública de Supabase; ver `.env.example`).

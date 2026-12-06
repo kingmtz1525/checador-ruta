@@ -23,30 +23,11 @@ interface NavItem {
   end?: boolean
 }
 
-function navFor(level: UserLevel): NavItem[] {
-  const items: NavItem[] = [
-    { to: '/tablero', label: 'Tablero' },
-    { to: '/roles', label: 'Roles' },
-  ]
-  // Unidades, Permisos y Taller solo existen para el dueño: para los
-  // demás ni siquiera aparecen en el menú.
-  if (level === 'dueno') items.push({ to: '/unidades', label: 'Unidades' })
-  items.push({ to: '/reportes', label: 'Reportes' })
-  if (level === 'dueno') {
-    items.push({ to: '/permisos', label: 'Permisos' })
-    items.push({ to: '/taller', label: 'Taller' })
-  }
-  items.push(
-    { to: '/checadas', label: 'Checadas de hoy' },
-    { to: '/rutas', label: 'Rutas' },
-    { to: '/tiempos', label: 'Tiempos de checada' },
-    { to: '/modo-chofer', label: 'Modo chofer' },
-  )
-  if (level === 'dueno') {
-    // La gestión de cuentas solo existe para el dueño.
-    items.push({ to: '/checadores', label: 'Checadores' })
-  }
-  return items
+function navFor(_level: UserLevel): NavItem[] {
+  // Por ahora el menú lleva solo el Tablero: los demás apartados se
+  // van agregando y ajustando uno por uno. Las rutas siguen existiendo
+  // en el router, solo no aparecen en el menú.
+  return [{ to: '/tablero', label: 'Tablero' }]
 }
 
 function Shell({ session, level }: { session: Session; level: UserLevel }) {
@@ -115,10 +96,10 @@ function Shell({ session, level }: { session: Session; level: UserLevel }) {
       )}
       <main className="content">
         <Routes>
-          {/* Roles es el destino principal: al abrir la app se cae directo
-              en el rol del día, sin pasar por el Tablero. El Tablero sigue
-              en el menú, en /tablero. */}
-          <Route path="/" element={<Navigate to="/roles" replace />} />
+          {/* El Tablero es el destino principal: al abrir la app se
+              cae directo en él. Las demás rutas siguen existiendo y
+              volverán al menú apartado por apartado. */}
+          <Route path="/" element={<Navigate to="/tablero" replace />} />
           <Route path="/tablero" element={<Home userId={userId} level={level} />} />
           <Route path="/checadas" element={<CheckinsPage userId={userId} level={level} />} />
           <Route path="/roles" element={<RolesPage userId={userId} level={level} />} />
@@ -146,7 +127,7 @@ function Shell({ session, level }: { session: Session; level: UserLevel }) {
             path="/checadores"
             element={isOwner ? <CheckersPage /> : <Navigate to="/" replace />}
           />
-          <Route path="*" element={<Navigate to="/roles" replace />} />
+          <Route path="*" element={<Navigate to="/tablero" replace />} />
         </Routes>
       </main>
     </div>

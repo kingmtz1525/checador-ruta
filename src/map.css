@@ -19,7 +19,7 @@
   cursor: crosshair;
 }
 
-/* Selector de capa (satélite / calles / claro), arriba a la derecha. */
+/* Selector de capa (satélite Esri / calles OSM), arriba a la derecha. */
 .um-layers {
   position: absolute;
   top: 10px;

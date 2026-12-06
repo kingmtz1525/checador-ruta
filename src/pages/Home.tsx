@@ -57,6 +57,8 @@ import { buildSimPath } from '../lib/routePaths'
 import { TEST_UNIT_ID, TEST_UNIT_NUMBER, createTestRun, testUnitCrossing, testUnitLegEvent } from '../lib/testUnit'
 import type { TestRun } from '../lib/testUnit'
 import { toMapCheckpoint } from '../lib/mapCheckpoints'
+import { loadMapLayer, saveMapLayer } from '../lib/mapLayers'
+import type { MapLayerId } from '../lib/mapLayers'
 
 /** URL del endpoint de posiciones en vivo (ver el formato en
  *  `src/lib/gps.ts`). Sin ella, el GPS real no se puede activar. */
@@ -157,6 +159,14 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   /** Mapa completo (pantalla especial) y edición de bases. */
   const [fullMapOpen, setFullMapOpen] = useState(false)
   const [baseEdit, setBaseEdit] = useState<BaseEditState>(IDLE_BASE_EDIT)
+  /** Capa del mapa: una sola fuente de verdad para el mapa normal y
+   *  el completo (se recuerda en localStorage). */
+  const [mapLayerId, setMapLayerId] = useState<MapLayerId>(() => loadMapLayer())
+  /** Cambiar de capa: se recuerda y los dos mapas muestran la misma. */
+  function handleLayerChange(id: MapLayerId) {
+    setMapLayerId(id)
+    saveMapLayer(id)
+  }
   // Datos vivos que el callback de posiciones necesita sin recrear el
   // proveedor en cada cambio (las metas se pueden arrastrar en caliente).
   const liveDataRef = useRef({ tracked: [] as TrackedUnit[], dedup: new CrossingDedup() })
@@ -1289,7 +1299,8 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
             {timeLabel(lastNotice.at.toISOString())} · {lastNotice.text}
           </div>
         )}
-                <UnitMap
+        {!fullMapOpen && (
+          <UnitMap
           units={mapUnits}
           checkpoints={mapCheckpoints}
           bases={mapBases}
@@ -1326,7 +1337,10 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           onBaseSave={(name) => void handleBaseSave(name)}
           onBaseCancel={() => handleBaseCancel()}
           onBaseCoords={(name, coords) => handleBaseCoords(name, coords)}
+          layerId={mapLayerId}
+          onLayerChange={handleLayerChange}
         />
+        )}
         {fullMapOpen && (
           <div className="map-full-overlay" role="dialog" aria-label="Mapa completo">
             <div className="map-full-head">
@@ -1377,6 +1391,8 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           onBaseSave={(name) => void handleBaseSave(name)}
           onBaseCancel={() => handleBaseCancel()}
           onBaseCoords={(name, coords) => handleBaseCoords(name, coords)}
+          layerId={mapLayerId}
+          onLayerChange={handleLayerChange}
         />
             </div>
           </div>
