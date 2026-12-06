@@ -441,7 +441,7 @@ export function addMinutesToTime(time: string, minutes: number): string {
  *  (aprox: primera llegada a Central ~65 min después del turno, luego
  *  cada tramo ~70 min, y así). SIEMPRE editables: es solo el punto de
  *  partida; el checador ajusta cada hora. `lastCentralOnly` = la última
- *  vuelta solo trae llegada a Central (Cuautepec/Pedregal, 7MA vuelta).
+ *  vuelta solo trae llegada a Central (Cuautepec/Pedregal, 8VA vuelta).
  *  `singleTimeAfterFirst` = de la 2ª vuelta en adelante, una sola hora
  *  (Rincones). */
 export function deriveRounds(

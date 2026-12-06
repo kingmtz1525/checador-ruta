@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_ROUND_COUNT,
   buildSalidasColumns,
   buildVueltasColumns,
+  buildVueltasGroups,
   defaultRoundShape,
   detectStatusWord,
   maxRoundsOf,
   parseCellTime,
+  previousTimeFor,
   roleShapeOf,
   roundShapeOf,
   sortSalidas,
+  to12hDisplay,
+  vueltaLabel,
 } from './roleGrid'
 import type { RoleItem, RoleRound } from './checador'
 
@@ -66,6 +71,70 @@ describe('parseCellTime (hora escrita como en la hoja → 24 h)', () => {
   })
 })
 
+describe('parseCellTime con regla de secuencia (hora anterior del renglón)', () => {
+  it('mañana: después de las 5:30, "6:02" sigue siendo las 06:02', () => {
+    expect(parseCellTime('6:02', '05:30')).toBe('06:02')
+    expect(parseCellTime('6:02', '05:10')).toBe('06:02')
+    expect(parseCellTime('11:30', '10:58')).toBe('11:30')
+  })
+
+  it('tarde por secuencia: después de las 12:58, "2:00" es 14:00', () => {
+    expect(parseCellTime('2:00', '12:58')).toBe('14:00')
+    expect(parseCellTime('2:58', '12:58')).toBe('14:58')
+    expect(parseCellTime('4:30', '14:58')).toBe('16:30')
+    expect(parseCellTime('1:52', '12:00')).toBe('13:52')
+  })
+
+  it('igual que la anterior también es PM: "2:00" después de las 2:00 es 14:00', () => {
+    expect(parseCellTime('2:00', '14:00')).toBe('14:00')
+    expect(parseCellTime('11:30', '11:30')).toBe('23:30')
+  })
+
+  it('las 12 no se mueven: "12:15" es mediodía aunque la anterior sea mayor', () => {
+    expect(parseCellTime('12:15', '13:00')).toBe('12:15')
+    expect(parseCellTime('12:00', '11:30')).toBe('12:00')
+    expect(parseCellTime('12:58', '11:30')).toBe('12:58')
+  })
+
+  it('con am/pm escrito, eso manda sobre la regla', () => {
+    expect(parseCellTime('2:00 pm', '12:58')).toBe('14:00')
+    expect(parseCellTime('2:00 am', '12:58')).toBe('02:00')
+    expect(parseCellTime('6:02 am', '12:58')).toBe('06:02')
+  })
+
+  it('24 h literal no usa la regla: "18:02" y "00:30" quedan igual', () => {
+    expect(parseCellTime('18:02', '12:58')).toBe('18:02')
+    expect(parseCellTime('00:30', '12:58')).toBe('00:30')
+    expect(parseCellTime('13:52', '12:58')).toBe('13:52')
+  })
+
+  it('la hora sola también usa la regla: "2" después de las 12:58 es 14:00', () => {
+    expect(parseCellTime('2', '12:58')).toBe('14:00')
+    expect(parseCellTime('6', '05:30')).toBe('06:00')
+  })
+
+  it('ida y vuelta: "2:00" guardado como 14:00 se reescribe igual', () => {
+    // La celda muestra "2:00" (14:00); al reeditarla, la anterior es 12:58.
+    expect(parseCellTime('2:00', '12:58')).toBe('14:00')
+    // Y una de la mañana se mantiene: "6:02" guardada como 06:02.
+    expect(parseCellTime('6:02', '05:30')).toBe('06:02')
+  })
+})
+
+describe('to12hDisplay (24 h → como la hoja, 12 h sin AM/PM)', () => {
+  it('la tarde baja a 12 h y la mañana queda igual', () => {
+    expect(to12hDisplay('14:00')).toBe('2:00')
+    expect(to12hDisplay('13:52')).toBe('1:52')
+    expect(to12hDisplay('18:02')).toBe('6:02')
+    expect(to12hDisplay('06:02')).toBe('6:02')
+    expect(to12hDisplay('05:10')).toBe('5:10')
+    expect(to12hDisplay('11:30')).toBe('11:30')
+    expect(to12hDisplay('12:15')).toBe('12:15')
+    expect(to12hDisplay('00:15')).toBe('12:15')
+    expect(to12hDisplay('23:45')).toBe('11:45')
+  })
+})
+
 describe('detectStatusWord (estado escrito en la celda)', () => {
   it('detecta los 8 estados de la hoja', () => {
     expect(detectStatusWord('TALACHA')).toBe('talacha')
@@ -94,11 +163,11 @@ describe('detectStatusWord (estado escrito en la celda)', () => {
 })
 
 describe('roundShapeOf y roleShapeOf', () => {
-  it('Cuautepec/Pedregal: 7 vueltas, la última solo Central', () => {
+  it('Cuautepec/Pedregal: 8 vueltas, la última solo Central', () => {
     const rounds = [
       round({ round_index: 1, central_at: '06:15', destination_at: '07:25' }),
       round({ round_index: 2, central_at: '08:35', destination_at: '09:45' }),
-      round({ round_index: 7, central_at: '19:00', destination_at: null }),
+      round({ round_index: 8, central_at: '19:00', destination_at: null }),
     ]
     expect(roundShapeOf(rounds)).toEqual({
       lastCentralOnly: true,
@@ -217,14 +286,45 @@ describe('maxRoundsOf', () => {
   })
 })
 
+describe('previousTimeFor (hora anterior de una celda de vuelta)', () => {
+  const rounds = [
+    round({ round_index: 1, central_at: '06:15', destination_at: '07:25' }),
+    round({ round_index: 2, central_at: '08:35', destination_at: '09:45' }),
+    round({ round_index: 3, central_at: '11:00', destination_at: '12:10' }),
+  ]
+
+  it('el destino toma la Central de su propia vuelta', () => {
+    expect(previousTimeFor(rounds, 2, 'destinationAt', '05:10')).toBe('08:35')
+  })
+
+  it('la Central toma el destino de la vuelta anterior', () => {
+    expect(previousTimeFor(rounds, 2, 'centralAt', '05:10')).toBe('07:25')
+    expect(previousTimeFor(rounds, 3, 'centralAt', '05:10')).toBe('09:45')
+  })
+
+  it('la primera Central toma el TURNO', () => {
+    expect(previousTimeFor(rounds, 1, 'centralAt', '05:10')).toBe('05:10')
+  })
+
+  it('si la vuelta anterior no tiene destino, toma su Central; si no hay nada, el TURNO', () => {
+    const sparse = [
+      round({ round_index: 1, central_at: '06:15', destination_at: null }),
+      round({ round_index: 3, central_at: '11:00', destination_at: null }),
+    ]
+    expect(previousTimeFor(sparse, 3, 'centralAt', '05:10')).toBe('06:15')
+    expect(previousTimeFor(sparse, 1, 'centralAt', '05:10')).toBe('05:10')
+    expect(previousTimeFor([], 1, 'centralAt', '05:10')).toBe('05:10')
+  })
+})
+
 describe('buildVueltasColumns', () => {
-  it('Cuautepec, 7 vueltas: V1-V6 con 2 columnas y V7 solo Central', () => {
+  it('Cuautepec, 8 vueltas: V1-V7 con 2 columnas y V8 solo Central', () => {
     const cols = buildVueltasColumns(
       { lastCentralOnly: true, singleTimeAfterFirst: false },
-      7,
+      8,
     )
-    // # + UNIDAD + TURNO + CHOFER + 6×2 + 1 + NOTA + acciones = 19
-    expect(cols).toHaveLength(19)
+    // # + UNIDAD + TURNO + CHOFER + 7×2 + 1 + NOTA + acciones = 21
+    expect(cols).toHaveLength(21)
     expect(cols.map((c) => c.label)).toEqual([
       '#',
       'UNIDAD',
@@ -243,11 +343,13 @@ describe('buildVueltasColumns', () => {
       'V6 Central',
       'V6 Destino',
       'V7 Central',
+      'V7 Destino',
+      'V8 Central',
       'NOTA',
       '',
     ])
-    expect(cols[16].kind).toBe('round-central')
-    expect(cols[16].roundIndex).toBe(7)
+    expect(cols[18].kind).toBe('round-central')
+    expect(cols[18].roundIndex).toBe(8)
   })
 
   it('Rincones, 8 vueltas: V1 con 2 columnas y V2-V8 con una sola', () => {
@@ -313,5 +415,86 @@ describe('sortSalidas', () => {
     ])
     // No muta el arreglo original.
     expect(items[0].departure_time).toBe('07:30')
+  })
+})
+
+describe('vueltaLabel y buildVueltasGroups (encabezado de dos filas)', () => {
+  it('los nombres de vuelta son los de la hoja', () => {
+    expect(vueltaLabel(1)).toBe('PRIMERA VUELTA')
+    expect(vueltaLabel(2)).toBe('SEGUNDA VUELTA')
+    expect(vueltaLabel(7)).toBe('SÉPTIMA VUELTA')
+    expect(vueltaLabel(8)).toBe('OCTAVA VUELTA')
+    expect(vueltaLabel(13)).toBe('13ª VUELTA')
+  })
+
+  it('por defecto los renglones nuevos llevan 8 vueltas', () => {
+    expect(DEFAULT_ROUND_COUNT).toBe(8)
+  })
+
+  it('Cuautepec, 8 vueltas: PRIMERA–SÉPTIMA con CENTRAL + destino, OCTAVA solo CENTRAL', () => {
+    const groups = buildVueltasGroups(
+      { lastCentralOnly: true, singleTimeAfterFirst: false },
+      8,
+      'CUAUTEPEC',
+    )
+    expect(groups).toHaveLength(8)
+    expect(groups.map((g) => g.label)).toEqual([
+      'PRIMERA VUELTA',
+      'SEGUNDA VUELTA',
+      'TERCERA VUELTA',
+      'CUARTA VUELTA',
+      'QUINTA VUELTA',
+      'SEXTA VUELTA',
+      'SÉPTIMA VUELTA',
+      'OCTAVA VUELTA',
+    ])
+    expect(groups[0]).toEqual({
+      label: 'PRIMERA VUELTA',
+      span: 2,
+      sub: ['CENTRAL', 'CUAUTEPEC'],
+      roundIndex: 1,
+    })
+    expect(groups[7]).toEqual({
+      label: 'OCTAVA VUELTA',
+      span: 1,
+      sub: ['CENTRAL'],
+      roundIndex: 8,
+    })
+  })
+
+  it('Pedregal: el destino es el nombre de la ruta en mayúsculas', () => {
+    const groups = buildVueltasGroups(
+      { lastCentralOnly: true, singleTimeAfterFirst: false },
+      8,
+      'PEDREGAL',
+    )
+    expect(groups[0].sub).toEqual(['CENTRAL', 'PEDREGAL'])
+  })
+
+  it('Rincones, 8 vueltas: PRIMERA con 2 columnas, SEGUNDA–OCTAVA de una sola sin sub-fila', () => {
+    const groups = buildVueltasGroups(
+      { lastCentralOnly: true, singleTimeAfterFirst: true },
+      8,
+      'RINCONES',
+    )
+    expect(groups).toHaveLength(8)
+    expect(groups[0]).toEqual({
+      label: 'PRIMERA VUELTA',
+      span: 2,
+      sub: ['CENTRAL', 'RINCONES'],
+      roundIndex: 1,
+    })
+    expect(groups[1]).toEqual({
+      label: 'SEGUNDA VUELTA',
+      span: 1,
+      sub: null,
+      roundIndex: 2,
+    })
+    expect(groups[7]).toEqual({
+      label: 'OCTAVA VUELTA',
+      span: 1,
+      sub: null,
+      roundIndex: 8,
+    })
   })
 })

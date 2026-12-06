@@ -4,13 +4,17 @@
 // de la ruta. Testeable sin base de datos.
 //
 // Formatos fieles a la hoja real ("TRABAJO CENTRAL"):
-// - Cuautepec y Pedregal: UNIDAD | TURNO | vueltas 1-7 con 2 horas cada
-//   una (Central y destino); la 7MA solo trae Central.
+// - Cuautepec y Pedregal: UNIDAD | TURNO | vueltas 1-8 con 2 horas cada
+//   una (Central y destino); la 8VA solo trae Central.
 // - Rincones: orden 1-16 + UNIDAD | TURNO | 1ª vuelta con 2 horas y
 //   vueltas 2-8 con UNA sola hora cada una.
 // - Jaltepec: lista de salidas HORARIO/UNIDAD, algunas con prefijo "SD".
 import { SPECIAL_STATUSES } from './checador'
 import type { CheckinStatus, RoleItem, RoleRound } from './checador'
+
+/** Vueltas que se generan al agregar un renglón con unidad a un rol
+ *  vacío (Cuautepec, Pedregal y Rincones llevan 8, como la hoja). */
+export const DEFAULT_ROUND_COUNT = 8
 
 /** Forma de las vueltas de un renglón. */
 export interface RoundShape {
@@ -72,14 +76,48 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0')
 }
 
+/** Minutos desde medianoche de una hora 24 h ("HH:MM"). */
+export function toMinutes24(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number)
+  return h * 60 + m
+}
+
+/** Muestra una hora guardada en 24 h como en la hoja: 12 h SIN AM/PM
+ *  ("14:00" → "2:00", "06:02" → "6:02", "12:15" → "12:15"). La jornada
+ *  corre de ~05:00 a ~22:00, así que "12:15" se lee como mediodía. */
+export function to12hDisplay(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number)
+  const h12 = h % 12 === 0 ? 12 : h % 12
+  return `${h12}:${pad2(m)}`
+}
+
+/** Regla de secuencia de la hoja: una hora escrita sin AM/PM (1–12)
+ *  se interpreta como AM, salvo que así quede MENOR O IGUAL que la hora
+ *  anterior del renglón (`previous24`, en 24 h), en cuyo caso es PM
+ *  (+12 h). La jornada crece durante el día: después de las 12:58,
+ *  "2:00" es las 14:00; después de las 5:30, "6:02" sigue siendo las
+ *  06:02. Las 12 nunca se mueven (12 es mediodía). Sin hora anterior,
+ *  la hora se toma literal como AM. */
+function applySequence(h: number, min: number, previous24?: string | null): string {
+  if (h === 12 || !previous24) return `${pad2(h)}:${pad2(min)}`
+  if (h * 60 + min <= toMinutes24(previous24)) {
+    return `${pad2(h + 12)}:${pad2(min)}`
+  }
+  return `${pad2(h)}:${pad2(min)}`
+}
+
 /** Parsea una hora escrita como en la hoja y la normaliza a 24 h
  *  ("HH:MM"). Acepta "6:02" → "06:02", "06:02", "18:02", "6:02 pm" →
  *  "18:02", "12:15 am" → "00:15" y hasta la hora sola ("6" → "06:00").
- *  Sin AM/PM, la hora se toma literal: "6:02" es de la mañana y "1:52"
- *  es la 1:52 de la mañana — la celda muestra el valor guardado en 24 h,
- *  así que si era de la tarde se ve y se corrige ("1:52 pm" o "13:52").
- *  Devuelve null si el texto no es una hora válida. */
-export function parseCellTime(raw: string): string | null {
+ *  Con `previous24` (la hora de la celda anterior del renglón, en 24 h)
+ *  aplica la regla de secuencia: sin AM/PM explícito, "2:00" después
+ *  de las 12:58 es 14:00. Con "pm"/"am" escrito, eso manda sobre la
+ *  regla. Devuelve null si el texto no es una hora válida.
+ *
+ *  Ida y vuelta: una celda guardada como 14:00 se muestra "2:00"; al
+ *  reeditarla, la regla la devuelve a 14:00 porque 02:00 es menor que
+ *  la hora anterior (12:58), así que no se corrompe. */
+export function parseCellTime(raw: string, previous24?: string | null): string | null {
   const s = raw.trim().toLowerCase()
   if (!s) return null
   const ampm = s.match(CELL_TIME_AMPM)
@@ -96,15 +134,41 @@ export function parseCellTime(raw: string): string | null {
     const h = Number(hm[1])
     const min = Number(hm[2])
     if (h > 23 || min > 59) return null
-    return `${pad2(h)}:${pad2(min)}`
+    if (h === 0 || h > 12) return `${pad2(h)}:${pad2(min)}`
+    return applySequence(h, min, previous24)
   }
   const hour = s.match(CELL_TIME_HOUR)
   if (hour) {
     const h = Number(hour[1])
     if (h > 23) return null
-    return `${pad2(h)}:00`
+    if (h === 0 || h > 12) return `${pad2(h)}:00`
+    return applySequence(h, 0, previous24)
   }
   return null
+}
+
+/** Hora anterior (24 h) de una celda de vuelta, para la regla de
+ *  secuencia: la hora de la celda que va antes en el mismo renglón.
+ *  Para el destino de una vuelta, su propia Central; para la Central
+ *  de una vuelta, el destino (o la Central) de la vuelta anterior que
+ *  sí tenga hora; si no hay ninguna, el TURNO del renglón. */
+export function previousTimeFor(
+  rounds: RoleRound[],
+  roundIndex: number,
+  field: 'centralAt' | 'destinationAt',
+  turno: string,
+): string {
+  if (field === 'destinationAt') {
+    const self = rounds.find((r) => r.round_index === roundIndex)
+    if (self?.central_at) return self.central_at
+  }
+  for (let i = roundIndex - 1; i >= 1; i--) {
+    const prev = rounds.find((r) => r.round_index === i)
+    if (!prev) continue
+    if (prev.destination_at) return prev.destination_at
+    if (prev.central_at) return prev.central_at
+  }
+  return turno
 }
 
 function normalizeWord(s: string): string {
@@ -190,6 +254,66 @@ export function buildVueltasColumns(shape: RoundShape, maxRounds: number): GridC
     { key: 'actions', label: '', kind: 'actions' },
   )
   return cols
+}
+
+const ORDINALS = [
+  'PRIMERA',
+  'SEGUNDA',
+  'TERCERA',
+  'CUARTA',
+  'QUINTA',
+  'SEXTA',
+  'SÉPTIMA',
+  'OCTAVA',
+  'NOVENA',
+  'DÉCIMA',
+  'UNDÉCIMA',
+  'DUODÉCIMA',
+]
+
+/** "PRIMERA VUELTA", "SEGUNDA VUELTA"…; más allá de 12, "13ª VUELTA". */
+export function vueltaLabel(i: number): string {
+  const ord = ORDINALS[i - 1]
+  return `${ord ?? `${i}ª`} VUELTA`
+}
+
+export interface VueltasGroup {
+  /** "PRIMERA VUELTA", "SEGUNDA VUELTA"… (fila superior del encabezado). */
+  label: string
+  /** Columnas que agrupa. */
+  span: number
+  /** Sub-encabezados de la segunda fila ("CENTRAL" y el destino); null =
+   *  el grupo ocupa las dos filas (vueltas de una sola hora en Rincones). */
+  sub: string[] | null
+  roundIndex: number
+}
+
+/** Grupos del encabezado de dos filas, como la hoja: arriba el nombre
+ *  de la vuelta ("PRIMERA VUELTA"…) y debajo "CENTRAL" y el nombre del
+ *  destino en mayúsculas ("CUAUTEPEC", "PEDREGAL", "RINCONES"). En
+ *  Rincones las vueltas 2–8 son una sola columna y su grupo ocupa las
+ *  dos filas. */
+export function buildVueltasGroups(
+  shape: RoundShape,
+  maxRounds: number,
+  destinationName: string,
+): VueltasGroup[] {
+  const groups: VueltasGroup[] = []
+  for (let i = 1; i <= maxRounds; i++) {
+    if (shape.singleTimeAfterFirst && i > 1) {
+      groups.push({ label: vueltaLabel(i), span: 1, sub: null, roundIndex: i })
+    } else if (shape.lastCentralOnly && i === maxRounds) {
+      groups.push({ label: vueltaLabel(i), span: 1, sub: ['CENTRAL'], roundIndex: i })
+    } else {
+      groups.push({
+        label: vueltaLabel(i),
+        span: 2,
+        sub: ['CENTRAL', destinationName],
+        roundIndex: i,
+      })
+    }
+  }
+  return groups
 }
 
 /** Columnas de la tabla de salidas de Jaltepec: # | HORA | UNIDAD | SD

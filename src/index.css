@@ -436,6 +436,23 @@ button.chip { font: inherit; cursor: pointer; }
   letter-spacing: 0.02em;
   color: var(--muted);
   white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* Encabezado de dos filas (como la hoja): arriba el nombre de la vuelta,
+   debajo CENTRAL y el destino. La fila de grupos no lleva borde inferior
+   para que las dos filas se lean como un solo bloque. */
+.role-grid thead th.rg-group {
+  text-align: center;
+  color: var(--ink);
+  font-weight: 700;
+  border-bottom: none;
+  padding-bottom: 0.15rem;
+}
+
+.role-grid thead th.rg-sub {
+  text-align: center;
+  padding-top: 0.15rem;
 }
 
 .role-grid th.rg-sticky,

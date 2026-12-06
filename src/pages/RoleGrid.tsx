@@ -27,14 +27,17 @@ import {
   specialLabel,
 } from '../lib/checador'
 import {
+  DEFAULT_ROUND_COUNT,
   buildSalidasColumns,
-  buildVueltasColumns,
+  buildVueltasGroups,
   detectStatusWord,
   maxRoundsOf,
   parseCellTime,
+  previousTimeFor,
   roleShapeOf,
   roundShapeOf,
   sortSalidas,
+  to12hDisplay,
 } from '../lib/roleGrid'
 import type {
   CheckinStatus,
@@ -133,7 +136,8 @@ export default function RoleGrid({
   const [gridNotice, setGridNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [newUnitId, setNewUnitId] = useState('')
-  const [newShift, setNewShift] = useState('05:10')
+  const [newShift, setNewShift] = useState('5:10')
+  const [newManyShifts, setNewManyShifts] = useState('')
 
   // Sincroniza con la base solo cuando el padre recarga el rol (cambio
   // de ruta/fecha o precarga): los guardados de celda actualizan el
@@ -151,9 +155,16 @@ export default function RoleGrid({
 
   const shape = useMemo(() => roleShapeOf(rows), [rows])
   const maxRounds = useMemo(() => maxRoundsOf(rows), [rows])
-  const columns = useMemo(
-    () => (isSalidas ? buildSalidasColumns() : buildVueltasColumns(shape, maxRounds)),
-    [isSalidas, shape, maxRounds],
+  const columns = useMemo(() => (isSalidas ? buildSalidasColumns() : []), [isSalidas])
+  // Encabezado de dos filas para vueltas (como la hoja): arriba el nombre
+  // de la vuelta, debajo CENTRAL y el destino. El destino es el nombre
+  // de la ruta en mayúsculas (CUAUTEPEC / PEDREGAL / RINCONES).
+  const groups = useMemo(
+    () =>
+      isSalidas
+        ? []
+        : buildVueltasGroups(shape, maxRounds, route.name.toUpperCase()),
+    [isSalidas, shape, maxRounds, route.name],
   )
   const displayRows = useMemo(
     () => (isSalidas ? sortSalidas(rows) : rows),
@@ -193,11 +204,18 @@ export default function RoleGrid({
     }
   }
 
-  async function commitTurno(item: ItemWithRounds, raw: string): Promise<CommitResult> {
-    const time = parseCellTime(raw)
+  /** TURNO (o HORA de salida en Jaltepec). `previous24` es la hora de
+   *  la salida anterior en Jaltepec, para la regla de secuencia; el
+   *  TURNO de un renglón de vueltas no tiene anterior. */
+  async function commitTurno(
+    item: ItemWithRounds,
+    raw: string,
+    previous24?: string | null,
+  ): Promise<CommitResult> {
+    const time = parseCellTime(raw, previous24)
     if (!time) {
       setGridError(
-        `"${raw.trim()}" no es una hora válida. Escribe la hora como 6:02, 18:02 o 6:02 pm.`,
+        `"${raw.trim()}" no es una hora válida. Escribe la hora como 6:02, 2:00 o 6:02 pm.`,
       )
       return 'invalid'
     }
@@ -261,7 +279,10 @@ export default function RoleGrid({
         () => updateItemRound(round.id, { destinationAt: null }),
       )
     }
-    const time = parseCellTime(trimmed)
+    const time = parseCellTime(
+      trimmed,
+      previousTimeFor(item.rounds, round.round_index, field, item.departure_time),
+    )
     if (time) {
       if (field === 'centralAt') {
         if (time === round.central_at) return 'ok'
@@ -318,7 +339,8 @@ export default function RoleGrid({
   }
 
   /** Celda vacía de una vuelta que el renglón aún no tiene: escribir una
-   *  hora (o un estado) crea la vuelta con esa hora. */
+   *  hora (o un estado) crea la vuelta con esa hora. La hora usa la regla
+   *  de secuencia con la última hora que trae el renglón. */
   async function commitMissingRoundTime(
     item: ItemWithRounds,
     roundIndex: number,
@@ -327,7 +349,10 @@ export default function RoleGrid({
   ): Promise<CommitResult> {
     const trimmed = raw.trim()
     if (!trimmed) return 'ok'
-    const time = parseCellTime(trimmed)
+    const time = parseCellTime(
+      trimmed,
+      previousTimeFor(item.rounds, roundIndex, field, item.departure_time),
+    )
     const status = time ? null : detectStatusWord(trimmed)
     if (!time && !status) {
       setGridError(
@@ -367,12 +392,18 @@ export default function RoleGrid({
     )
   }
 
+  /** Agrega un renglón. Con unidad, las vueltas se generan desde el
+   *  TURNO (8 si el rol está vacío, como la hoja). Sin unidad — como en
+   *  la hoja, donde los turnos se prellenan y la unidad se asigna
+   *  después — el renglón se crea sin vueltas: las celdas quedan vacías
+   *  y escribir una hora crea la vuelta. En Jaltepec la unidad sí es
+   *  obligatoria (HORARIO/UNIDAD). */
   async function handleAddItem() {
-    if (!newUnitId || !newShift) return
+    if (!newShift || (isSalidas && !newUnitId)) return
     const time = parseCellTime(newShift)
     if (!time) {
       setGridError(
-        `"${newShift}" no es una hora válida para el TURNO. Escribe la hora como 5:10 o 17:10.`,
+        `"${newShift}" no es una hora válida para el TURNO. Escribe la hora como 5:10 o 5:10 pm.`,
       )
       return
     }
@@ -380,16 +411,19 @@ export default function RoleGrid({
     setGridError(null)
     setGridNotice(null)
     try {
-      const unit = unitById.get(newUnitId)
-      if (isSalidas) {
+      const unit = newUnitId ? unitById.get(newUnitId) : undefined
+      if (isSalidas || !newUnitId) {
         const created = await addRoleItem({
           roleId: role.id,
-          unitId: newUnitId,
+          unitId: newUnitId || null,
           orderIndex: rows.length,
           departureTime: time,
           driverId: unit?.driver_id ?? null,
         })
-        setRows((prev) => sortSalidas([...prev, { ...created, rounds: [] }]))
+        const createdRow = { ...created, rounds: [] }
+        setRows((prev) =>
+          isSalidas ? sortSalidas([...prev, createdRow]) : [...prev, createdRow],
+        )
       } else {
         const created = await addItemWithDerivedRounds({
           roleId: role.id,
@@ -397,7 +431,7 @@ export default function RoleGrid({
           orderIndex: rows.length,
           departureTime: time,
           driverId: unit?.driver_id ?? null,
-          roundCount: rows.length > 0 ? rows[0].rounds.length : 7,
+          roundCount: rows.length > 0 ? rows[0].rounds.length : DEFAULT_ROUND_COUNT,
           lastCentralOnly: shape.lastCentralOnly,
           singleTimeAfterFirst: shape.singleTimeAfterFirst,
         })
@@ -412,9 +446,64 @@ export default function RoleGrid({
     }
   }
 
+  /** Agrega varios turnos a la vez, separados por coma ("5:00, 5:10,
+   *  5:20…"), cada uno como renglón sin unidad ni vueltas, en orden —
+   *  como en la hoja, donde los turnos se prellenan primero. Las horas
+   *  se interpretan en secuencia dentro de la lista ("11:30, 12:00,
+   *  1:00" → 11:30, 12:00, 13:00). Si alguna no es válida, no se crea
+   *  ningún renglón. */
+  async function handleAddManyTurnos() {
+    const parts = newManyShifts
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (parts.length === 0) return
+    const times: string[] = []
+    let prev: string | null = null
+    for (const p of parts) {
+      const t = parseCellTime(p, prev)
+      if (!t) {
+        setGridError(
+          `"${p}" no es una hora válida. Escribe los turnos como 5:00, 5:10, 5:20… (sin AM/PM, en secuencia).`,
+        )
+        return
+      }
+      times.push(t)
+      prev = t
+    }
+    setBusy(true)
+    setGridError(null)
+    setGridNotice(null)
+    try {
+      const created: ItemWithRounds[] = []
+      for (const [k, time] of times.entries()) {
+        const item = await addRoleItem({
+          roleId: role.id,
+          unitId: null,
+          orderIndex: rows.length + k,
+          departureTime: time,
+          driverId: null,
+        })
+        created.push({ ...item, rounds: [] })
+      }
+      setRows((prevRows) => [...prevRows, ...created])
+      setNewManyShifts('')
+      setGridNotice(
+        `${times.length} ${times.length === 1 ? 'turno agregado' : 'turnos agregados'} sin unidad. Asigna la unidad en la columna UNIDAD cuando se sepa.`,
+      )
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleDeleteItem(item: ItemWithRounds) {
-    const label = unitById.get(item.unit_id ?? '')?.unit_number ?? 'esta unidad'
-    if (!window.confirm(`¿Quitar el renglón de ${label}?`)) return
+    const unitNumber = unitById.get(item.unit_id ?? '')?.unit_number
+    const label = unitNumber
+      ? `de la unidad ${unitNumber}`
+      : `del turno ${to12hDisplay(item.departure_time)}`
+    if (!window.confirm(`¿Quitar el renglón ${label}?`)) return
     setBusy(true)
     try {
       await deleteRoleItem(item.id)
@@ -460,8 +549,11 @@ export default function RoleGrid({
   /** Solo se puede quitar la última vuelta del renglón (quitar una del
    *  medio descuadraría la numeración). */
   async function handleDeleteRound(item: ItemWithRounds, round: RoleRound) {
-    const label = unitById.get(item.unit_id ?? '')?.unit_number ?? 'esta unidad'
-    if (!window.confirm(`¿Quitar la ${round.round_index}ª vuelta de la unidad ${label}?`))
+    const unitNumber = unitById.get(item.unit_id ?? '')?.unit_number
+    const label = unitNumber
+      ? `la unidad ${unitNumber}`
+      : `el turno ${to12hDisplay(item.departure_time)}`
+    if (!window.confirm(`¿Quitar la ${round.round_index}ª vuelta de ${label}?`))
       return
     setBusy(true)
     try {
@@ -624,7 +716,7 @@ export default function RoleGrid({
           <td key={`r${i}`} className="rg-cell">
             <div className="rg-cell-main">
               <CellText
-                value={round.central_at ?? ''}
+                value={round.central_at ? to12hDisplay(round.central_at) : ''}
                 label={`Vuelta ${i}`}
                 inputMode="numeric"
                 disabled={!canEdit}
@@ -652,7 +744,7 @@ export default function RoleGrid({
           <td key={`r${i}c`} className="rg-cell">
             <div className="rg-cell-main">
               <CellText
-                value={round.central_at ?? ''}
+                value={round.central_at ? to12hDisplay(round.central_at) : ''}
                 label={`Vuelta ${i} Central`}
                 inputMode="numeric"
                 disabled={!canEdit}
@@ -676,7 +768,7 @@ export default function RoleGrid({
         <td key={`r${i}c`} className="rg-cell">
           <div className="rg-cell-main">
             <CellText
-              value={round.central_at ?? ''}
+              value={round.central_at ? to12hDisplay(round.central_at) : ''}
               label={`Vuelta ${i} Central`}
               inputMode="numeric"
               disabled={!canEdit}
@@ -695,7 +787,7 @@ export default function RoleGrid({
         </td>,
         <td key={`r${i}d`} className="rg-cell">
           <CellText
-            value={round.destination_at ?? ''}
+            value={round.destination_at ? to12hDisplay(round.destination_at) : ''}
             label={`Vuelta ${i} Destino`}
             inputMode="numeric"
             disabled={!canEdit}
@@ -738,19 +830,62 @@ export default function RoleGrid({
       <div className="role-grid-wrap">
         <table className="role-grid">
           <thead>
-            <tr>
-              {columns.map((c, idx) => (
-                <th
-                  key={c.key}
-                  scope="col"
-                  className={
-                    idx === 0 ? 'rg-sticky' : idx === 1 ? 'rg-sticky2' : undefined
-                  }
-                >
-                  {c.label}
-                </th>
-              ))}
-            </tr>
+            {isSalidas ? (
+              <tr>
+                {columns.map((c, idx) => (
+                  <th
+                    key={c.key}
+                    scope="col"
+                    className={
+                      idx === 0 ? 'rg-sticky' : idx === 1 ? 'rg-sticky2' : undefined
+                    }
+                  >
+                    {c.label}
+                  </th>
+                ))}
+              </tr>
+            ) : (
+              <>
+                <tr>
+                  <th scope="col" rowSpan={2} className="rg-sticky">
+                    #
+                  </th>
+                  <th scope="col" rowSpan={2} className="rg-sticky2">
+                    UNIDAD
+                  </th>
+                  <th scope="col" rowSpan={2}>
+                    TURNO
+                  </th>
+                  <th scope="col" rowSpan={2}>
+                    CHOFER
+                  </th>
+                  {groups.map((g) => (
+                    <th
+                      key={g.label}
+                      scope="col"
+                      colSpan={g.span > 1 ? g.span : undefined}
+                      rowSpan={g.sub ? undefined : 2}
+                      className="rg-group"
+                    >
+                      {g.label}
+                    </th>
+                  ))}
+                  <th scope="col" rowSpan={2}>
+                    NOTA
+                  </th>
+                  <th scope="col" rowSpan={2} aria-label="Acciones" />
+                </tr>
+                <tr>
+                  {groups.flatMap((g) =>
+                    (g.sub ?? []).map((s) => (
+                      <th key={`${g.label}-${s}`} scope="col" className="rg-sub">
+                        {s}
+                      </th>
+                    )),
+                  )}
+                </tr>
+              </>
+            )}
           </thead>
           <tbody>
             {displayRows.map((item, idx) =>
@@ -759,11 +894,17 @@ export default function RoleGrid({
                   <td className="rg-order rg-sticky">{idx + 1}</td>
                   <td className="rg-turno rg-sticky2">
                     <CellText
-                      value={item.departure_time}
+                      value={to12hDisplay(item.departure_time)}
                       label="Hora de salida"
                       inputMode="numeric"
                       disabled={!canEdit}
-                      onCommit={(v) => commitTurno(item, v)}
+                      onCommit={(v) =>
+                        commitTurno(
+                          item,
+                          v,
+                          idx > 0 ? displayRows[idx - 1].departure_time : null,
+                        )
+                      }
                     />
                   </td>
                   <td className="rg-unit">{unitSelect(item)}</td>
@@ -806,7 +947,7 @@ export default function RoleGrid({
                   <td className="rg-unit rg-sticky2">{unitSelect(item)}</td>
                   <td className="rg-turno">
                     <CellText
-                      value={item.departure_time}
+                      value={to12hDisplay(item.departure_time)}
                       label="TURNO"
                       inputMode="numeric"
                       disabled={!canEdit}
@@ -880,44 +1021,69 @@ export default function RoleGrid({
         {displayRows.length === 0 && <p className="muted">Sin renglones todavía.</p>}
       </div>
       {canEdit && (
-        <div className="row" style={{ marginTop: '0.8rem' }}>
-          <Field label="Unidad">
-            <select value={newUnitId} onChange={(e) => setNewUnitId(e.target.value)}>
-              <option value="">Elige la unidad…</option>
-              {units.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.unit_number}
-                  {u.status !== 'activa' ? ` (${u.status})` : ''}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label={isSalidas ? 'Hora de salida' : 'TURNO'}>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={newShift}
-              onChange={(e) => setNewShift(e.target.value)}
-              placeholder="5:10"
-            />
-          </Field>
-          <Button
-            onClick={() => void handleAddItem()}
-            busy={busy}
-            disabled={!newUnitId || !newShift}
-          >
-            {isSalidas ? '＋ Agregar salida' : '＋ Agregar con vueltas generadas'}
-          </Button>
-        </div>
+        <>
+          <div className="row" style={{ marginTop: '0.8rem' }}>
+            <Field label={isSalidas ? 'Unidad' : 'Unidad (opcional)'}>
+              <select value={newUnitId} onChange={(e) => setNewUnitId(e.target.value)}>
+                <option value="">Elige la unidad…</option>
+                {units.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.unit_number}
+                    {u.status !== 'activa' ? ` (${u.status})` : ''}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={isSalidas ? 'Hora de salida' : 'TURNO'}>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={newShift}
+                onChange={(e) => setNewShift(e.target.value)}
+                placeholder="5:10"
+              />
+            </Field>
+            <Button
+              onClick={() => void handleAddItem()}
+              busy={busy}
+              disabled={isSalidas ? !newUnitId || !newShift : !newShift}
+            >
+              {isSalidas ? '＋ Agregar salida' : '＋ Agregar renglón'}
+            </Button>
+          </div>
+          {!isSalidas && (
+            <div className="row" style={{ marginTop: '0.6rem' }}>
+              <Field label="Varios turnos (separados por coma)">
+                <textarea
+                  value={newManyShifts}
+                  onChange={(e) => setNewManyShifts(e.target.value)}
+                  rows={2}
+                  placeholder="5:00, 5:10, 5:20, 5:30…"
+                />
+              </Field>
+              <Button
+                onClick={() => void handleAddManyTurnos()}
+                busy={busy}
+                disabled={!newManyShifts.trim()}
+              >
+                ＋ Agregar varios turnos
+              </Button>
+            </div>
+          )}
+        </>
       )}
       {!isSalidas && (
         <p className="muted">
-          Las vueltas se generan desde el TURNO (primera Central a los 65 min, luego cada
-          tramo 70 min) y quedan editables. Si la unidad no está en la lista, el dueño la
-          registra en «Unidades y datos». Tip: en una hora puedes escribir un estado de la
-          hoja (TALACHA, SE SALIÓ, PAGO, SANCION, NO SUBIO, NO LLEGO, TALLER o PERMISO) y
-          la vuelta queda marcada con ese estado; para volver a las horas, elige «Hora
-          normal» en la vuelta.
+          Como la hoja: primero se arman los turnos y la unidad se asigna después, en la
+          columna UNIDAD. Con unidad, las vueltas se generan desde el TURNO (primera
+          Central a los 65 min, luego cada tramo 70 min) y quedan editables; sin unidad,
+          el renglón queda sin vueltas y se va llenando según la situación. Si la unidad
+          no está en la lista, el dueño la registra en «Unidades y datos». Las horas se
+          escriben como en la hoja, sin AM/PM: después de las 12:58, "2:00" es las 2 de
+          la tarde. Tip: en una hora puedes escribir un estado de la hoja (TALACHA, SE
+          SALIÓ, PAGO, SANCION, NO SUBIO, NO LLEGO, TALLER o PERMISO) y la vuelta queda
+          marcada con ese estado; para volver a las horas, elige «Hora normal» en la
+          vuelta.
         </p>
       )}
     </div>
