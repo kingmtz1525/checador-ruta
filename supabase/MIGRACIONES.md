@@ -4,7 +4,7 @@ Las migraciones se aplican a mano en el panel de Supabase (Editor SQL), con
 aprobación de Cesar, igual que en el POS. Cada archivo es idempotente
 (`create table if not exists`, `drop policy if exists`).
 
-## 0001 — Tablas del checador (PENDIENTE de aplicar, 2026-12-05)
+## 0001 — Tablas del checador (APLICADA 2026-12-05 ~20:43 CST)
 
 Archivo: `supabase/migrations/0001_checador_tables.sql`
 
@@ -83,11 +83,7 @@ o desde la pantalla "Checadores" (solo dueño) con la Edge Function
 dueño y crea el usuario con `email_confirm: true` + su fila en
 `checador_users` + sus rutas en `checador_route_access`).
 
-**Al aplicar, verificar:** que existan las 16 tablas y sus políticas; que
-un segundo `insert` en `checador_checkins` con el mismo
-(rol, renglón, checada, vuelta) falle por el único (no se duplica el
-registro); y que `checador_bootstrap()` cree la fila del primer usuario
-como 'dueno'.
+**Verificado al aplicar (2026-12-05 ~20:43 CST):** las 16 tablas existen en `public` (consulta `information_schema` con 16 filas: bases, checkins, checkpoint_times, checkpoints, drivers, permits, positions, role_items, role_rounds, role_templates, roles, route_access, routes, units, users, workshops); REST confirma que existen (42501 permission denied para anon, como corresponde al revoke). Pendiente de verificar en la app: que un segundo `insert` en `checador_checkins` con el mismo (rol, renglón, checada, vuelta) falle por el único, y que `checador_bootstrap()` cree la fila del primer usuario como 'dueno'.
 
 **Nota de GPS:** la plataforma de las unidades (movilidad.com) es PARTICULAR
 y NO se usa. Las posiciones las reporta el celular del chofer desde la app
