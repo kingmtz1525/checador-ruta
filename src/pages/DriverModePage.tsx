@@ -4,7 +4,9 @@ import {
   addPosition,
   autoCheckinFromPosition,
   fetchAllCheckpointTimes,
+  fetchBases,
   fetchCheckpoints,
+  fetchDeparturesByItems,
   fetchItemsWithRounds,
   fetchRolesByDate,
   fetchRoutes,
@@ -18,8 +20,10 @@ import type {
   Role,
   RoleItem,
   RoleRound,
+  RoundDeparture,
   Unit,
 } from '../lib/checador'
+import { toRoundDepartures } from '../lib/departures'
 
 interface ItemOption {
   role: Role
@@ -43,7 +47,14 @@ export default function DriverModePage({ userId }: { userId: string }) {
   // Posición anterior: el cruce es el segmento entre la posición
   // anterior y la actual (no un punto aislado).
   const prevPosRef = useRef<{ lat: number; lng: number; at: Date } | null>(null)
-  const dataRef = useRef({ rounds: [] as RoleRound[], checkpoints: [] as Checkpoint[], times: [] as CheckpointTime[] })
+  const dataRef = useRef({
+    rounds: [] as RoleRound[],
+    checkpoints: [] as Checkpoint[],
+    times: [] as CheckpointTime[],
+    // Salidas reales de este renglón: con ellas la hora esperada se
+    // cuenta desde la salida real (como en el Tablero).
+    departures: new Map<number, RoundDeparture>(),
+  })
   const selectedRef = useRef<ItemOption | null>(null)
 
   useEffect(() => {
@@ -105,17 +116,27 @@ export default function DriverModePage({ userId }: { userId: string }) {
 
   useEffect(() => {
     if (!selected) {
-      dataRef.current = { rounds: [], checkpoints: [], times: [] }
+      dataRef.current = { rounds: [], checkpoints: [], times: [], departures: new Map() }
       return
     }
     let alive = true
     ;(async () => {
       try {
-        const cps = await fetchCheckpoints(selected.role.route_id)
+        const [cps, bases, deps] = await Promise.all([
+          fetchCheckpoints(selected.role.route_id),
+          fetchBases(selected.role.route_id),
+          fetchDeparturesByItems([selected.item.id]),
+        ])
         if (!alive) return
         const ts = await fetchAllCheckpointTimes(cps.map((c) => c.id))
         if (!alive) return
-        dataRef.current = { rounds: selected.rounds, checkpoints: cps, times: ts }
+        const basesById = new Map(bases.map((b) => [b.id, b]))
+        dataRef.current = {
+          rounds: selected.rounds,
+          checkpoints: cps,
+          times: ts,
+          departures: toRoundDepartures(deps, basesById),
+        }
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : 'Error de conexión')
       }
@@ -145,7 +166,7 @@ export default function DriverModePage({ userId }: { userId: string }) {
       prevPosRef.current = { lat, lng, at: now }
       setLastPos({ lat, lng, at: now })
       setSent((n) => n + 1)
-      const { rounds, checkpoints: cps, times: ts } = dataRef.current
+      const { rounds, checkpoints: cps, times: ts, departures } = dataRef.current
       const auto = await autoCheckinFromPosition({
         role: sel.role,
         item: sel.item,
@@ -156,6 +177,7 @@ export default function DriverModePage({ userId }: { userId: string }) {
         lat,
         lng,
         now,
+        departures,
       })
       if (auto) {
         const cp = cps.find((c) => c.id === auto.checkpoint_id)

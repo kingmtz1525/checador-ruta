@@ -361,6 +361,39 @@ export interface Position {
   recorded_at: string
 }
 
+/** Fuente de una salida real: anotada a mano o detectada por GPS. */
+export type DepartureSource = 'manual' | 'gps'
+
+/** Salida REAL de una unidad desde una base: cuándo salió de verdad
+ *  (no el TURNO programado). Una por vuelta: único (item_id,
+ *  round_index), la del tramo que se está haciendo (salida = desde
+ *  CENTRAL, retorno = desde el destino). `base_name` es una foto del
+ *  nombre de la base al registrarla, para que la salida siga diciendo
+ *  de dónde salió aunque la base se borre después (`base_id` queda en
+ *  NULL). `user_id` es quien la registra. */
+export interface Departure {
+  id: string
+  user_id: string
+  route_id: string
+  item_id: string
+  round_index: number
+  base_id: string | null
+  base_name: string
+  unit_id: string | null
+  departed_at: string
+  source: DepartureSource | null
+  created_at: string
+}
+
+/** Salida real de una vuelta, lista para calcular tiempos: hora, base y
+ *  de qué lado sale (central = tramo de salida, destino = retorno). */
+export interface RoundDeparture {
+  at: Date
+  baseName: string
+  baseSide: BaseSide
+  source: DepartureSource
+}
+
 /** Tipo de un registro manual del reporte del día. */
 export type ReportEntryType = 'taller' | 'permiso' | 'se_salio' | 'sancion' | 'otro'
 
@@ -550,11 +583,17 @@ export interface ExpectedCheckin {
   checkpoint: Checkpoint
   /** Hora de salida de referencia de esa vuelta para la banda horaria:
    *  en salida es la llegada a Central de la vuelta; en retorno, la
-   *  llegada al destino de la vuelta. */
+   *  llegada al destino de la vuelta. Cuando hay salida real registrada
+   *  desde la base de este tramo, es la hora de esa salida. */
   departureRef: string
   /** Hora esperada del paso; null si la checada no tiene tiempo
    *  configurado para esa banda horaria. */
   expectedAt: Date | null
+  /** Salida real de esta vuelta cuando existe y es de la base de la
+   *  que sale este tramo: la hora esperada se cuenta desde ella, no
+   *  desde la hora programada de la vuelta. Null si no hay salida real
+   *  o si es de la otra base (ese tramo sigue con la hora programada). */
+  departure: RoundDeparture | null
 }
 
 /** Minutos esperados de una checada para una hora de salida (HH:MM):
@@ -570,12 +609,17 @@ export function expectedMinutesFor(times: CheckpointTime[], departure: string): 
  *  tiempo configurado para esa banda, se lista con expectedAt null para que
  *  el checador la configure. Si la vuelta no trae la hora de referencia
  *  (ej. 7MA vuelta solo Central, o vueltas 2-8 de Rincones con una sola
- *  hora), esa checada se omite. */
+ *  hora), esa checada se omite. Con `departures` (salidas reales por
+ *  vuelta), la hora esperada de un tramo se cuenta desde la salida REAL
+ *  cuando existe y es de la base de la que sale ese tramo (salida =
+ *  CENTRAL, retorno = destino); si no, como antes, desde la hora
+ *  programada de la vuelta. */
 export function expectedCheckinsForItem(
   role: Role,
   rounds: RoleRound[],
   checkpoints: Checkpoint[],
   times: CheckpointTime[],
+  departures?: Map<number, RoundDeparture>,
 ): ExpectedCheckin[] {
   const out: ExpectedCheckin[] = []
   const byCheckpoint = new Map<string, CheckpointTime[]>()
@@ -586,6 +630,28 @@ export function expectedCheckinsForItem(
   }
   for (const round of [...rounds].sort((a, b) => a.round_index - b.round_index)) {
     for (const cp of [...checkpoints].sort((a, b) => a.order_index - b.order_index)) {
+      // Salida real de esta vuelta para este tramo: solo vale si es de
+      // la base de la que sale el tramo (CENTRAL en salida, destino en
+      // retorno). Si es de la otra base, ese tramo sigue con la hora
+      // programada (la salida real es del otro tramo de la vuelta).
+      const dep = departures?.get(round.round_index) ?? null
+      const depApplies =
+        dep !== null &&
+        ((cp.direction === 'salida' && dep.baseSide === 'central') ||
+          (cp.direction === 'retorno' && dep.baseSide === 'destino'))
+      if (depApplies && dep !== null) {
+        const refHHMM = hhmm(dep.at)
+        const minutes = expectedMinutesFor(byCheckpoint.get(cp.id) ?? [], refHHMM)
+        out.push({
+          roundIndex: round.round_index,
+          checkpoint: cp,
+          departureRef: refHHMM,
+          expectedAt:
+            minutes === null ? null : new Date(dep.at.getTime() + minutes * 60000),
+          departure: dep,
+        })
+        continue
+      }
       const departureRef = cp.direction === 'salida' ? round.central_at : round.destination_at
       if (departureRef === null) continue
       const minutes = expectedMinutesFor(byCheckpoint.get(cp.id) ?? [], departureRef)
@@ -597,8 +663,14 @@ export function expectedCheckinsForItem(
           minutes === null
             ? null
             : new Date(combineDateTime(role.work_date, departureRef).getTime() + minutes * 60000),
+        departure: null,
       })
     }
   }
   return out
+}
+
+/** Hora local HH:MM de un Date. */
+export function hhmm(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }

@@ -120,7 +120,7 @@ function Shell({ session, level }: { session: Session; level: UserLevel }) {
               en el menú, en /tablero. */}
           <Route path="/" element={<Navigate to="/roles" replace />} />
           <Route path="/tablero" element={<Home userId={userId} level={level} />} />
-          <Route path="/checadas" element={<CheckinsPage level={level} />} />
+          <Route path="/checadas" element={<CheckinsPage userId={userId} level={level} />} />
           <Route path="/roles" element={<RolesPage userId={userId} level={level} />} />
           <Route path="/rutas" element={<RoutesPage userId={userId} level={level} />} />
           <Route

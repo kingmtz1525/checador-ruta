@@ -25,7 +25,17 @@ export interface MapUnit {
   unitNumber: string
   lat: number
   lng: number
-  status: UnitDayStatus
+  /** 'prueba' es la unidad de prueba (PRUEBA, morada). */
+  status: UnitDayStatus | 'prueba'
+}
+
+/** Recorrido guardado de una ruta, para dibujarlo en el mapa. */
+export interface MapRoutePath {
+  routeId: string
+  routeName: string
+  points: LatLng[]
+  /** La ruta seleccionada se dibuja fuerte; las demás, tenues. */
+  selected: boolean
 }
 
 export interface MapCheckpoint {
@@ -47,6 +57,9 @@ export interface MapBase {
   name: string
   lat: number
   lng: number
+  /** true cuando la coordenada es la aproximada de arranque (la base
+   *  aún no tiene coordenadas guardadas). */
+  approximate?: boolean
 }
 
 interface UnitMapProps {
@@ -66,9 +79,23 @@ interface UnitMapProps {
   onMapClick?: (lat: number, lng: number) => void
   /** Punto nuevo pendiente de confirmar (se dibuja en el mapa). */
   pendingPoint?: LatLng | null
+  /** Texto del marcador pendiente (por defecto «Nuevo punto»). */
+  pendingLabel?: string
   /** ¿Se pueden quitar puntos desde el mapa? (solo el dueño). */
   canDelete?: boolean
   onCheckpointDelete?: (checkpointId: string, name: string) => void
+  /** ¿Se pueden arrastrar las bases? (solo el dueño). Al soltar se
+   *  actualizan TODAS las filas con ese nombre: las bases con el mismo
+   *  nombre son el mismo lugar en el mapa. */
+  canDragBases?: boolean
+  onBaseDragged?: (name: string, lat: number, lng: number) => void
+  /** Recorridos guardados por ruta (polilíneas). */
+  routePaths?: MapRoutePath[]
+  /** Borrador del recorrido que se está marcando (null cuando no se
+   *  está marcando): puntos arrastrables para moverlos. */
+  draftPath?: LatLng[] | null
+  onDraftPointDragged?: (index: number, lat: number, lng: number) => void
+  onDraftPointDelete?: (index: number) => void
 }
 
 function unitIcon(unit: MapUnit): L.DivIcon {
@@ -101,21 +128,33 @@ function lineEndIcon(): L.DivIcon {
   })
 }
 
-function pendingIcon(): L.DivIcon {
+function pendingIcon(label: string): L.DivIcon {
   return L.divIcon({
     className: '',
-    html: '<div class="um-pending">Nuevo punto</div>',
+    html: `<div class="um-pending">${label}</div>`,
     iconSize: [110, 26],
     iconAnchor: [55, 13],
   })
 }
 
 function baseIcon(base: MapBase): L.DivIcon {
+  const label = base.approximate ? `${base.name} (aprox.)` : base.name
+  const dotCls = base.approximate ? 'um-base-dot um-base-dot--approx' : 'um-base-dot'
   return L.divIcon({
     className: '',
-    html: `<div class="um-base-wrap"><div class="um-base-dot"></div><div class="um-base-label">${base.name}</div></div>`,
+    html: `<div class="um-base-wrap"><div class="${dotCls}"></div><div class="um-base-label">${label}</div></div>`,
     iconSize: [90, 24],
     iconAnchor: [45, 6],
+  })
+}
+
+/** Punto de paso del borrador de recorrido: círculo azul con su número. */
+function draftPointIcon(index: number): L.DivIcon {
+  return L.divIcon({
+    className: '',
+    html: `<div class="um-path-point">${index + 1}</div>`,
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
   })
 }
 
@@ -158,8 +197,15 @@ export default function UnitMap({
   placing = false,
   onMapClick,
   pendingPoint = null,
+  pendingLabel = 'Nuevo punto',
   canDelete = false,
   onCheckpointDelete,
+  canDragBases = false,
+  onBaseDragged,
+  routePaths = [],
+  draftPath = null,
+  onDraftPointDragged,
+  onDraftPointDelete,
 }: UnitMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -181,6 +227,13 @@ export default function UnitMap({
   const mapClickCallback = useRef(onMapClick)
   const deleteCallback = useRef(onCheckpointDelete)
   const canDeleteRef = useRef(canDelete)
+  const baseDragCallback = useRef(onBaseDragged)
+  const canDragBasesRef = useRef(canDragBases)
+  const draftDragCallback = useRef(onDraftPointDragged)
+  const draftDeleteCallback = useRef(onDraftPointDelete)
+  const pathLines = useRef(new Map<string, L.Polyline>())
+  const draftLine = useRef<L.Polyline | null>(null)
+  const draftMarkers = useRef(new Map<number, L.Marker>())
 
   // Las metas se crean una vez; los callbacks, el permiso de arrastre y
   // los datos de la línea pueden cambiar sin recrear los marcadores.
@@ -193,6 +246,10 @@ export default function UnitMap({
     mapClickCallback.current = onMapClick
     deleteCallback.current = onCheckpointDelete
     canDeleteRef.current = canDelete
+    baseDragCallback.current = onBaseDragged
+    canDragBasesRef.current = canDragBases
+    draftDragCallback.current = onDraftPointDragged
+    draftDeleteCallback.current = onDraftPointDelete
   })
 
   // Crear el mapa una sola vez; en StrictMode el desmontaje lo destruye.
@@ -258,9 +315,10 @@ export default function UnitMap({
     if (pendingPoint) {
       if (pendingMarker.current) {
         pendingMarker.current.setLatLng([pendingPoint.lat, pendingPoint.lng])
+        pendingMarker.current.setIcon(pendingIcon(pendingLabel))
       } else {
         const m = L.marker([pendingPoint.lat, pendingPoint.lng], {
-          icon: pendingIcon(),
+          icon: pendingIcon(pendingLabel),
           interactive: false,
         })
         m.addTo(map)
@@ -270,7 +328,7 @@ export default function UnitMap({
       pendingMarker.current.remove()
       pendingMarker.current = null
     }
-  }, [map, pendingPoint])
+  }, [map, pendingPoint, pendingLabel])
 
   // Sincronizar marcadores de unidades (se mueven con el GPS).
   useEffect(() => {
@@ -454,7 +512,9 @@ export default function UnitMap({
     }
   }, [map, checkpoints, canDrag, canDelete])
 
-  // Sincronizar bases de referencia (CENTRAL / destino).
+  // Sincronizar bases de referencia (CENTRAL / destino): un cuadro azul
+  // por lugar; el dueño las arrastra para ubicarlas y al soltar se
+  // actualizan todas las filas con ese nombre.
   useEffect(() => {
     if (!map) return
     const seen = new Set<string>()
@@ -463,10 +523,22 @@ export default function UnitMap({
       const existing = baseMarkers.current.get(base.name)
       if (existing) {
         existing.setLatLng([base.lat, base.lng])
+        existing.setIcon(baseIcon(base))
+        if (existing.dragging) {
+          if (canDragBasesRef.current) existing.dragging.enable()
+          else existing.dragging.disable()
+        }
       } else {
         const marker = L.marker([base.lat, base.lng], {
           icon: baseIcon(base),
-          interactive: false,
+          draggable: canDragBases,
+        })
+        // Al soltar: se guardan las coordenadas reales del lugar.
+        marker.on('dragend', () => {
+          const ll = marker.getLatLng()
+          const lat = Number(ll.lat.toFixed(6))
+          const lng = Number(ll.lng.toFixed(6))
+          baseDragCallback.current?.(base.name, lat, lng)
         })
         marker.addTo(map)
         baseMarkers.current.set(base.name, marker)
@@ -478,7 +550,111 @@ export default function UnitMap({
         baseMarkers.current.delete(name)
       }
     }
-  }, [map, bases])
+  }, [map, bases, canDragBases])
+
+  // Sincronizar recorridos guardados: la ruta seleccionada en azul
+  // fuerte; las demás, tenues (para no saturar el mapa).
+  useEffect(() => {
+    if (!map) return
+    const seen = new Set<string>()
+    for (const rp of routePaths) {
+      if (rp.points.length < 2) continue
+      seen.add(rp.routeId)
+      const latLngs = rp.points.map((p) => [p.lat, p.lng] as [number, number])
+      const existing = pathLines.current.get(rp.routeId)
+      if (existing) {
+        existing.setLatLngs(latLngs)
+        existing.setStyle(
+          rp.selected
+            ? { color: '#2563eb', weight: 4, opacity: 0.9 }
+            : { color: '#94a3b8', weight: 2, opacity: 0.45, dashArray: '5 7' },
+        )
+      } else {
+        const line = L.polyline(latLngs, {
+          color: rp.selected ? '#2563eb' : '#94a3b8',
+          weight: rp.selected ? 4 : 2,
+          opacity: rp.selected ? 0.9 : 0.45,
+          dashArray: rp.selected ? undefined : '5 7',
+        })
+        line.addTo(map)
+        pathLines.current.set(rp.routeId, line)
+      }
+    }
+    for (const [routeId, line] of [...pathLines.current]) {
+      if (!seen.has(routeId)) {
+        line.remove()
+        pathLines.current.delete(routeId)
+      }
+    }
+  }, [map, routePaths])
+
+  // Sincronizar el borrador del recorrido que se está marcando:
+  // polilínea punteada + un marcador arrastrable por punto (con popup
+  // para quitarlo).
+  useEffect(() => {
+    if (!map) return
+    const line = draftLine.current
+    if (!draftPath || draftPath.length === 0) {
+      line?.remove()
+      draftLine.current = null
+      for (const [, marker] of [...draftMarkers.current]) marker.remove()
+      draftMarkers.current.clear()
+      return
+    }
+    const latLngs = draftPath.map((p) => [p.lat, p.lng] as [number, number])
+    if (line) {
+      line.setLatLngs(latLngs)
+    } else {
+      const created = L.polyline(latLngs, {
+        color: '#2563eb',
+        weight: 3,
+        opacity: 0.9,
+        dashArray: '2 6',
+      })
+      created.addTo(map)
+      draftLine.current = created
+    }
+    const seen = new Set<number>()
+    draftPath.forEach((p, index) => {
+      seen.add(index)
+      const existing = draftMarkers.current.get(index)
+      if (existing) {
+        existing.setLatLng([p.lat, p.lng])
+        existing.setIcon(draftPointIcon(index))
+      } else {
+        const marker = L.marker([p.lat, p.lng], {
+          icon: draftPointIcon(index),
+          draggable: true,
+        })
+        marker.on('dragend', () => {
+          const ll = marker.getLatLng()
+          const lat = Number(ll.lat.toFixed(6))
+          const lng = Number(ll.lng.toFixed(6))
+          draftDragCallback.current?.(index, lat, lng)
+        })
+        marker.bindPopup(() => deletePopupContent(`Punto ${index + 1}`))
+        marker.on('popupopen', (e) => {
+          const btn = e.popup
+            .getElement()
+            ?.querySelector<HTMLButtonElement>('.um-popup-delete')
+          if (btn) {
+            btn.onclick = () => {
+              draftDeleteCallback.current?.(index)
+              map.closePopup()
+            }
+          }
+        })
+        marker.addTo(map)
+        draftMarkers.current.set(index, marker)
+      }
+    })
+    for (const [index, marker] of [...draftMarkers.current]) {
+      if (!seen.has(index)) {
+        marker.remove()
+        draftMarkers.current.delete(index)
+      }
+    }
+  }, [map, draftPath])
 
   return (
     <div className={`unit-map-wrap${placing ? ' unit-map-wrap--placing' : ''}`}>

@@ -23,6 +23,8 @@ import {
   expectedCheckinsForItem,
 } from './checador'
 import { findPendingCrossing } from './crossing'
+import { fromPathRows, toPathRows } from './routePaths'
+import type { LatLng } from './gps'
 import type {
   Base,
   BaseSide,
@@ -33,6 +35,8 @@ import type {
   CheckpointDirection,
   CheckpointTime,
   ChecadorUser,
+  Departure,
+  DepartureSource,
   Driver,
   DriverStatus,
   Permit,
@@ -44,6 +48,7 @@ import type {
   RoleRound,
   RoleStatus,
   RoleTemplate,
+  RoundDeparture,
   Route,
   RouteAccess,
   RouteFormat,
@@ -238,6 +243,114 @@ export async function addBase(
     lat: numOrNull(lat),
     lng: numOrNull(lng),
   })
+  if (error) throw err(error)
+}
+
+/** Bases de varias rutas a la vez (para el mapa del Tablero y las
+ *  salidas). */
+export async function fetchAllBases(routeIds: string[]): Promise<Base[]> {
+  if (routeIds.length === 0) return []
+  const { data, error } = await supabase
+    .from('checador_bases')
+    .select('*')
+    .in('route_id', routeIds)
+    .order('created_at')
+  if (error) throw err(error)
+  return (data ?? []) as Base[]
+}
+
+/** Edita una base: su nombre y sus coordenadas (el lado —central o
+ *  destino— no se cambia: es lo que la hace ser CENTRAL o destino).
+ *  Si se cambia el nombre, la fila deja de agruparse con las demás
+ *  filas con el nombre viejo en el mapa: las bases con el mismo nombre
+ *  son el mismo lugar. */
+export async function updateBase(
+  id: string,
+  input: { name: string; lat: string; lng: string },
+) {
+  const { error } = await supabase
+    .from('checador_bases')
+    .update({ name: clean(input.name), lat: numOrNull(input.lat), lng: numOrNull(input.lng) })
+    .eq('id', id)
+  if (error) throw err(error)
+}
+
+/** Mueve una base en el mapa: guarda su lat/lng (lo usa el arrastre de
+ *  bases en el Tablero; quien arrastra llama a esto por cada fila con
+ *  ese nombre, porque CENTRAL es una sola aunque cada ruta tenga su
+ *  fila). */
+export async function updateBasePosition(id: string, lat: number, lng: number) {
+  const { error } = await supabase
+    .from('checador_bases')
+    .update({ lat, lng })
+    .eq('id', id)
+  if (error) throw err(error)
+}
+
+/** Quita una base. Nada la referencia salvo las salidas ya registradas
+ *  (`checador_departures.base_id` es ON DELETE SET NULL y cada salida
+ *  guarda además el nombre de la base), así que la historia de salidas
+ *  sigue diciendo de dónde salió la unidad. */
+export async function deleteBase(id: string) {
+  const { error } = await supabase.from('checador_bases').delete().eq('id', id)
+  if (error) throw err(error)
+}
+
+// ---------- Recorridos de ruta (polilíneas marcadas en el mapa) ----------
+
+/** Recorrido guardado de una ruta, en orden (vacío si no hay). */
+export async function fetchRoutePath(routeId: string): Promise<LatLng[]> {
+  const { data, error } = await supabase
+    .from('checador_route_paths')
+    .select('order_index, lat, lng')
+    .eq('route_id', routeId)
+    .order('order_index')
+  if (error) throw err(error)
+  return fromPathRows((data ?? []) as { order_index: number; lat: number; lng: number }[])
+}
+
+/** Recorridos guardados de varias rutas a la vez (para el mapa). */
+export async function fetchAllRoutePaths(routeIds: string[]): Promise<Map<string, LatLng[]>> {
+  const out = new Map<string, LatLng[]>()
+  if (routeIds.length === 0) return out
+  const { data, error } = await supabase
+    .from('checador_route_paths')
+    .select('route_id, order_index, lat, lng')
+    .in('route_id', routeIds)
+    .order('order_index')
+  if (error) throw err(error)
+  for (const row of (data ?? []) as {
+    route_id: string
+    order_index: number
+    lat: number
+    lng: number
+  }[]) {
+    const list = out.get(row.route_id) ?? []
+    list.push({ lat: row.lat, lng: row.lng })
+    out.set(row.route_id, list)
+  }
+  return out
+}
+
+/** Guarda el recorrido de una ruta: reemplaza sus puntos (borra e
+ *  inserta en orden). Con 0 puntos, borra el recorrido. Solo el dueño
+ *  (RLS). */
+export async function saveRoutePath(routeId: string, points: LatLng[]) {
+  const { error: delError } = await supabase
+    .from('checador_route_paths')
+    .delete()
+    .eq('route_id', routeId)
+  if (delError) throw err(delError)
+  if (points.length === 0) return
+  const { error } = await supabase
+    .from('checador_route_paths')
+    .insert(toPathRows(routeId, points))
+  if (error) throw err(error)
+}
+
+/** Borra el recorrido guardado de una ruta. Solo el dueño (RLS). */
+export async function deleteRoutePath(routeId: string) {
+  const { error } = await supabase.from('checador_route_paths').delete().eq('route_id', routeId)
   if (error) throw err(error)
 }
 
@@ -1185,6 +1298,64 @@ export async function registerCheckin(input: {
   return data as Checkin
 }
 
+// ---------- Salidas reales desde las bases ----------
+
+/** Salidas registradas de unos renglones (para contar los tiempos
+ *  desde la salida real). */
+export async function fetchDeparturesByItems(itemIds: string[]): Promise<Departure[]> {
+  if (itemIds.length === 0) return []
+  const { data, error } = await supabase
+    .from('checador_departures')
+    .select('*')
+    .in('item_id', itemIds)
+    .order('round_index')
+  if (error) throw err(error)
+  return (data ?? []) as Departure[]
+}
+
+/** Registra la salida real de una unidad desde una base para una
+ *  vuelta (a mano o por GPS). No duplica: si ya existe una salida para
+ *  ese renglón y esa vuelta, devuelve la existente. Una vuelta solo
+ *  lleva una salida: la del tramo que se está haciendo. */
+export async function registerDeparture(input: {
+  userId: string
+  routeId: string
+  itemId: string
+  roundIndex: number
+  baseId: string | null
+  baseName: string
+  unitId: string | null
+  departedAt: Date
+  source: DepartureSource
+}): Promise<Departure> {
+  const { data: existing, error: readError } = await supabase
+    .from('checador_departures')
+    .select('*')
+    .eq('item_id', input.itemId)
+    .eq('round_index', input.roundIndex)
+    .limit(1)
+  if (readError) throw err(readError)
+  if (existing && existing.length > 0) return existing[0] as Departure
+
+  const { data, error } = await supabase
+    .from('checador_departures')
+    .insert({
+      user_id: input.userId,
+      route_id: input.routeId,
+      item_id: input.itemId,
+      round_index: input.roundIndex,
+      base_id: input.baseId,
+      base_name: clean(input.baseName),
+      unit_id: input.unitId,
+      departed_at: input.departedAt.toISOString(),
+      source: input.source,
+    })
+    .select('*')
+    .single()
+  if (error) throw err(error)
+  return data as Departure
+}
+
 // ---------- Reportes: registros manuales del día ----------
 
 /** Registros manuales del reporte de un día y ruta, en orden cronológico. */
@@ -1272,7 +1443,9 @@ export async function fetchLatestPositions(unitIds: string[]): Promise<Map<strin
  *  registrar y esa checada tiene tiempo configurado para su banda
  *  horaria, la registra con fuente 'gps' y la hora interpolada del
  *  cruce. Devuelve la checada registrada, o null si ninguna aplica
- *  (pasar por un lado o detenerse antes de la línea no marca nada). */
+ *  (pasar por un lado o detenerse antes de la línea no marca nada).
+ *  Con `departures`, la hora esperada se cuenta desde la salida REAL
+ *  de la vuelta cuando existe (si no, desde la hora programada). */
 export async function autoCheckinFromPosition(input: {
   role: Role
   item: RoleItem
@@ -1284,12 +1457,19 @@ export async function autoCheckinFromPosition(input: {
   lng: number
   now: Date
   toleranceMin?: number
+  departures?: Map<number, RoundDeparture>
 }): Promise<Checkin | null> {
   const done = await fetchCheckins([input.role.id])
   const doneKeys = new Set(
     done.map((c) => `${c.item_id}:${c.checkpoint_id}:${c.round_index}`),
   )
-  const expected = expectedCheckinsForItem(input.role, input.rounds, input.checkpoints, input.times)
+  const expected = expectedCheckinsForItem(
+    input.role,
+    input.rounds,
+    input.checkpoints,
+    input.times,
+    input.departures,
+  )
   const pending = findPendingCrossing({
     prev: input.prev,
     lat: input.lat,

@@ -2,13 +2,16 @@ import { useEffect, useState } from 'react'
 import { Button, Field } from '../ui/ui'
 import {
   fetchAllCheckpointTimes,
+  fetchBases,
   fetchCheckins,
   fetchCheckpoints,
+  fetchDeparturesByItems,
   fetchItemsWithRounds,
   fetchRolesByDate,
   fetchRoutes,
   fetchUnits,
   registerCheckin,
+  registerDeparture,
 } from '../lib/data'
 import {
   SPECIAL_STATUSES,
@@ -19,15 +22,20 @@ import {
   todayLocal,
 } from '../lib/checador'
 import type {
+  Base,
+  BaseSide,
   Checkin,
   CheckinStatus,
+  CheckpointDirection,
   ExpectedCheckin,
   Role,
   RoleItem,
   RoleRound,
+  RoundDeparture,
   Unit,
   UserLevel,
 } from '../lib/checador'
+import { pendingRoundForItem, toRoundDepartures } from '../lib/departures'
 
 interface ItemData {
   item: RoleItem
@@ -50,7 +58,7 @@ function statusChip(c: Checkin) {
   return <span className="chip chip-muted">Registrado</span>
 }
 
-export default function CheckinsPage({ level }: { level: UserLevel }) {
+export default function CheckinsPage({ userId, level }: { userId: string; level: UserLevel }) {
   const canEdit = level !== 'jefe'
   const [date, setDate] = useState(todayLocal())
   const [units, setUnits] = useState<Unit[]>([])
@@ -60,6 +68,13 @@ export default function CheckinsPage({ level }: { level: UserLevel }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [special, setSpecial] = useState<Record<string, CheckinStatus | ''>>({})
   const [note, setNote] = useState<Record<string, string>>({})
+  // Bases por ruta (para saber desde qué base sale cada tramo) y
+  // salidas reales del día por renglón (para contar los tiempos desde
+  // la salida real).
+  const [basesByRoute, setBasesByRoute] = useState<Map<string, Base[]>>(new Map())
+  const [departuresByItem, setDeparturesByItem] = useState<
+    Map<string, Map<number, RoundDeparture>>
+  >(new Map())
 
   async function load() {
     try {
@@ -71,26 +86,44 @@ export default function CheckinsPage({ level }: { level: UserLevel }) {
       setUnits(us)
       const routeName = new Map(routes.map((r) => [r.id, r.name]))
       const out: RoleData[] = []
+      const basesAcc = new Map<string, Base[]>()
+      const depsAcc = new Map<string, Map<number, RoundDeparture>>()
       for (const role of roles) {
-        const [items, checkpoints] = await Promise.all([
+        const [items, checkpoints, bases] = await Promise.all([
           fetchItemsWithRounds(role.id),
           fetchCheckpoints(role.route_id),
+          fetchBases(role.route_id),
         ])
-        const [times, checkins] = await Promise.all([
+        const [times, checkins, deps] = await Promise.all([
           fetchAllCheckpointTimes(checkpoints.map((c) => c.id)),
           fetchCheckins([role.id]),
+          fetchDeparturesByItems(items.map((i) => i.id)),
         ])
+        basesAcc.set(role.route_id, bases)
+        const basesById = new Map(bases.map((b) => [b.id, b]))
+        for (const i of items) {
+          const rows = deps.filter((d) => d.item_id === i.id)
+          if (rows.length > 0) depsAcc.set(i.id, toRoundDepartures(rows, basesById))
+        }
         out.push({
           role,
           routeName: routeName.get(role.route_id) ?? '',
           items: items.map((i) => ({
             item: i,
             rounds: i.rounds,
-            expected: expectedCheckinsForItem(role, i.rounds, checkpoints, times),
+            expected: expectedCheckinsForItem(
+              role,
+              i.rounds,
+              checkpoints,
+              times,
+              depsAcc.get(i.id),
+            ),
           })),
           checkins,
         })
       }
+      setBasesByRoute(basesAcc)
+      setDeparturesByItem(depsAcc)
       setData(out)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error de conexión')
@@ -143,6 +176,44 @@ export default function CheckinsPage({ level }: { level: UserLevel }) {
     }
   }
 
+  /** Salida real a mano: la unidad salió de su base para la vuelta
+   *  pendiente; se anota con la hora actual. La hora esperada de la
+   *  checada de ese tramo se cuenta desde ahí (salida + minutos de la
+   *  banda), no desde el TURNO. Una salida por vuelta: si ya existe,
+   *  el servidor devuelve la existente. */
+  async function handleDeparture(
+    role: Role,
+    routeName: string,
+    item: RoleItem,
+    pending: { roundIndex: number; direction: CheckpointDirection; baseSide: BaseSide },
+  ) {
+    const bases = basesByRoute.get(role.route_id) ?? []
+    const base = bases.find((b) => b.side === pending.baseSide) ?? null
+    const baseName =
+      base?.name ?? (pending.baseSide === 'central' ? 'CENTRAL' : routeName)
+    const key = `dep-${role.id}-${item.id}-${pending.roundIndex}`
+    setBusy(key)
+    setError(null)
+    try {
+      await registerDeparture({
+        userId,
+        routeId: role.route_id,
+        itemId: item.id,
+        roundIndex: pending.roundIndex,
+        baseId: base?.id ?? null,
+        baseName,
+        unitId: item.unit_id,
+        departedAt: new Date(),
+        source: 'manual',
+      })
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error de conexión')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   function whatsappLink(unitNumber: string, checkpointName: string, delta: number) {
     const text = `Unidad ${unitNumber} pasó la checada ${checkpointName} con ${delta} minutos de retraso.`
     return `https://wa.me/?text=${encodeURIComponent(text)}`
@@ -163,7 +234,9 @@ export default function CheckinsPage({ level }: { level: UserLevel }) {
         <p className="muted">
           Por cada unidad, sus checadas intermedias con la hora esperada según la banda horaria
           de su salida. Toca «Registrar paso» cuando pase la unidad, o marca un estado especial
-          (TALACHA, TALLER, NO LLEGO…). {level === 'jefe' ? 'Como jefe, solo las ves.' : ''}
+          (TALACHA, TALLER, NO LLEGO…). Cuando una unidad sale de su base, toca «Salió de BASE
+          X» para que la hora esperada se cuente desde la salida real, no desde el TURNO.{' '}
+          {level === 'jefe' ? 'Como jefe, solo las ves.' : ''}
         </p>
       </div>
       {error && <p className="bad">{error}</p>}
@@ -185,8 +258,24 @@ export default function CheckinsPage({ level }: { level: UserLevel }) {
               {routeName} · {role.work_date}
             </h2>
             {items.length === 0 && <p className="muted">Este rol no tiene renglones todavía.</p>}
-            {items.map(({ item, expected }) => {
+            {items.map(({ item, rounds, expected }) => {
               const unit = unitById.get(item.unit_id ?? '')
+              const itemDeps = departuresByItem.get(item.id) ?? new Map<number, RoundDeparture>()
+              // Vuelta pendiente de salida: la primera con una checada
+              // sin registrar y sin salida anotada.
+              const pending = pendingRoundForItem({
+                itemId: item.id,
+                rounds,
+                expected,
+                doneKeys: new Set(done.keys()),
+                departures: itemDeps,
+              })
+              const pendingBaseName = pending
+                ? (basesByRoute.get(role.route_id) ?? []).find(
+                    (b) => b.side === pending.baseSide,
+                  )?.name ??
+                  (pending.baseSide === 'central' ? 'CENTRAL' : routeName)
+                : null
               return (
                 <div key={item.id} style={{ marginTop: '0.6rem' }}>
                   <div className="row-between">
@@ -195,6 +284,20 @@ export default function CheckinsPage({ level }: { level: UserLevel }) {
                     </b>
                     {item.mark && <span className="chip chip-muted">{item.mark}</span>}
                   </div>
+                  {pending && canEdit && (
+                    <div className="row" style={{ marginTop: '0.4rem' }}>
+                      <Button
+                        onClick={() => handleDeparture(role, routeName, item, pending)}
+                        busy={busy === `dep-${role.id}-${item.id}-${pending.roundIndex}`}
+                      >
+                        Salió de {pendingBaseName}
+                      </Button>
+                      <span className="muted">
+                        {pending.roundIndex}ª vuelta · registra la salida real para contar los
+                        minutos desde ahí.
+                      </span>
+                    </div>
+                  )}
                   {expected.length === 0 && (
                     <p className="muted">Sin vueltas ni checadas para esta unidad.</p>
                   )}
@@ -202,7 +305,9 @@ export default function CheckinsPage({ level }: { level: UserLevel }) {
                     {expected.map((e) => {
                       const key = keyFor(role.id, item.id, e)
                       const c = done.get(`${item.id}:${e.checkpoint.id}:${e.roundIndex}`)
-                      const origin = e.checkpoint.direction === 'salida' ? 'CENTRAL' : 'destino'
+                      const origin =
+                        e.departure?.baseName ??
+                        (e.checkpoint.direction === 'salida' ? 'CENTRAL' : 'destino')
                       return (
                         <div key={key} className={`checkin-row ${c?.status === 'tarde' ? 'late' : ''}`}>
                           <div className="row-between">
@@ -221,9 +326,30 @@ export default function CheckinsPage({ level }: { level: UserLevel }) {
                             <span>
                               Esperada: <b>{e.expectedAt ? timeLabel(e.expectedAt.toISOString()) : '—'}</b>
                             </span>
+                            {e.departure && (
+                              <span>
+                                Salió de {e.departure.baseName}{' '}
+                                <b>{timeLabel(e.departure.at.toISOString())}</b>
+                              </span>
+                            )}
                             {c && c.actual_at && (
                               <span>
                                 Real: <b>{timeLabel(c.actual_at)}</b>
+                              </span>
+                            )}
+                            {c && c.actual_at && e.departure && (
+                              <span>
+                                De la base a la checada:{' '}
+                                <b>
+                                  {Math.max(
+                                    0,
+                                    Math.round(
+                                      (new Date(c.actual_at).getTime() - e.departure.at.getTime()) /
+                                        60000,
+                                    ),
+                                  )}{' '}
+                                  min
+                                </b>
                               </span>
                             )}
                             {c && c.delta_minutes !== null && (

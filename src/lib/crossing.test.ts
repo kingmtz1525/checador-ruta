@@ -365,6 +365,30 @@ describe('formatCrossingNotice', () => {
       formatCrossingNotice('20', 'BRAVO', combineDateTime('2026-12-06', '06:20'), expected),
     ).toBe('Unidad 20 cruzó BRAVO a las 06:20 — 5 min temprano')
   })
+
+  it('con salida real: base, hora de salida y minutos de la base a la checada', () => {
+    expect(
+      formatCrossingNotice(
+        '20',
+        'BRAVO',
+        combineDateTime('2026-12-06', '06:20'),
+        combineDateTime('2026-12-06', '06:20'),
+        { baseName: 'CENTRAL', at: combineDateTime('2026-12-06', '06:02') },
+      ),
+    ).toBe('Unidad 20 salió de CENTRAL 06:02, cruzó BRAVO a las 06:20 — 18 min, a tiempo')
+  })
+
+  it('con salida real y tarde: los minutos de retraso además del total', () => {
+    expect(
+      formatCrossingNotice(
+        '20',
+        'BRAVO',
+        combineDateTime('2026-12-06', '06:24'),
+        combineDateTime('2026-12-06', '06:20'),
+        { baseName: 'CENTRAL', at: combineDateTime('2026-12-06', '06:02') },
+      ),
+    ).toBe('Unidad 20 salió de CENTRAL 06:02, cruzó BRAVO a las 06:24 — 22 min, 4 min tarde')
+  })
 })
 
 describe('unitDayStatus', () => {

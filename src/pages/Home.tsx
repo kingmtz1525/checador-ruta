@@ -4,12 +4,18 @@ import { Button, Field } from '../ui/ui'
 import UnitMap from '../components/UnitMap'
 import type { MapBase, MapCheckpoint, MapUnit } from '../components/UnitMap'
 import {
+  addBase,
   addCheckpoint,
   addPosition,
   deleteCheckpoint,
+  deleteRoutePath,
+  fetchAllBases,
   fetchAllCheckpointTimes,
   fetchAllCheckpoints,
+  fetchAllRoutePaths,
   fetchCheckins,
+  fetchCheckpoints,
+  fetchDeparturesByItems,
   fetchItemsWithRounds,
   fetchLatestPositions,
   fetchPermitsExpiring,
@@ -17,21 +23,28 @@ import {
   fetchRoutes,
   fetchUnits,
   registerCheckin,
+  registerDeparture,
+  saveRoutePath,
+  updateBasePosition,
   updateCheckpointLine,
   updateCheckpointPosition,
 } from '../lib/data'
 import { daysUntil, deltaLabel, expectedCheckinsForItem, specialLabel, timeLabel, todayLocal } from '../lib/checador'
-import type { Checkin, Checkpoint, CheckpointDirection, CheckpointTime, Permit, Role, RoleItem, RoleRound, Route, Unit, UserLevel } from '../lib/checador'
+import type { Base, BaseSide, Checkin, Checkpoint, CheckpointDirection, CheckpointTime, Permit, Role, RoleItem, RoleRound, RoundDeparture, Route, Unit, UserLevel } from '../lib/checador'
 import {
   APPROX_CENTRAL,
   HttpPollingProvider,
   SimulatedProvider,
-  approxDestinationCoord,
   pathLengthM,
   resolveCheckpointCoord,
 } from '../lib/gps'
 import type { LatLng, PositionProvider, SimulatedUnitConfig, UnitPosition } from '../lib/gps'
 import { CrossingDedup, DEFAULT_LINE_BEARING_DEG, DEFAULT_LINE_LENGTH_M, crossingKey, findPendingCrossing, formatCrossingNotice, unitDayStatus } from '../lib/crossing'
+import { findBaseExit, findPendingDepartureForExit, formatDepartureNotice, toRoundDepartures } from '../lib/departures'
+import { groupBasesByName, routeBaseCoords } from '../lib/mapBases'
+import { buildSimPath } from '../lib/routePaths'
+import { TEST_UNIT_ID, TEST_UNIT_NUMBER, createTestRun, testUnitCrossing, testUnitLegEvent } from '../lib/testUnit'
+import type { TestRun } from '../lib/testUnit'
 import { toMapCheckpoint } from '../lib/mapCheckpoints'
 
 /** URL del endpoint de posiciones en vivo (ver el formato en
@@ -66,18 +79,20 @@ interface MapPosition {
   at: Date
 }
 
-/** Camino de simulación de una unidad: CENTRAL → checadas de su ruta →
- *  destino. La unidad va y vuelve por el mismo camino. */
-function buildSimConfigs(tracked: TrackedUnit[]): SimulatedUnitConfig[] {
+/** Camino de simulación de una unidad: el recorrido guardado de su ruta
+ *  cuando existe (con las checadas insertadas), si no el corredor recto
+ *  CENTRAL → checadas de su ruta → destino. La unidad va y vuelve por
+ *  el mismo camino. */
+function buildSimConfigs(
+  tracked: TrackedUnit[],
+  pathsByRoute?: Map<string, LatLng[]>,
+): SimulatedUnitConfig[] {
   return tracked.map((t, i) => {
     const cps = [...t.checkpoints]
       .sort((a, b) => a.order_index - b.order_index)
       .filter((c) => c.lat !== null && c.lng !== null)
-    const path: LatLng[] = [
-      APPROX_CENTRAL,
-      ...cps.map((c) => ({ lat: c.lat as number, lng: c.lng as number })),
-      approxDestinationCoord(t.routeName),
-    ]
+      .map((c) => ({ lat: c.lat as number, lng: c.lng as number }))
+    const path = buildSimPath(cps, pathsByRoute?.get(t.routeId) ?? null, t.routeName)
     const length = pathLengthM(path)
     return {
       unitId: t.unitId,
@@ -120,6 +135,14 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   const [newCpName, setNewCpName] = useState('')
   const [newCpRouteId, setNewCpRouteId] = useState('')
   const [newCpDirection, setNewCpDirection] = useState<CheckpointDirection>('salida')
+  // Agregar base desde el mapa (solo el dueño): igual que el punto, se
+  // toca el mapa para ubicarla y luego se confirma con nombre, ruta y
+  // extremo. Los modos de "agregar" son excluyentes.
+  const [placingBase, setPlacingBase] = useState(false)
+  const [pendingBasePoint, setPendingBasePoint] = useState<LatLng | null>(null)
+  const [newBaseName, setNewBaseName] = useState('')
+  const [newBaseRouteId, setNewBaseRouteId] = useState('')
+  const [newBaseSide, setNewBaseSide] = useState<BaseSide>('central')
   // Datos vivos que el callback de posiciones necesita sin recrear el
   // proveedor en cada cambio (las metas se pueden arrastrar en caliente).
   const liveDataRef = useRef({ tracked: [] as TrackedUnit[], dedup: new CrossingDedup() })
@@ -127,10 +150,57 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   // Posición anterior por unidad: el cruce es el segmento entre la
   // posición anterior y la actual (no un punto aislado).
   const prevPosRef = useRef(new Map<string, { lat: number; lng: number; at: Date }>())
+  // Bases de todas las rutas (para el mapa) y salidas reales del día
+  // por renglón (para contar los tiempos desde la salida real).
+  const [basesState, setBasesState] = useState<Base[]>([])
+  const departuresRef = useRef(new Map<string, Map<number, RoundDeparture>>())
+  const routeBaseCoordsRef = useRef(
+    new Map<string, ReturnType<typeof routeBaseCoords>>(),
+  )
+  const basesByIdRef = useRef(new Map<string, Base>())
 
   useEffect(() => {
     liveDataRef.current.tracked = tracked
   }, [tracked])
+
+  // Bases por ruta con su coordenada efectiva (guardada o aproximada):
+  // la salida por GPS se detecta contra ellas.
+  useEffect(() => {
+    const map = new Map<string, ReturnType<typeof routeBaseCoords>>()
+    for (const r of allRoutes) {
+      map.set(r.id, routeBaseCoords(basesState, r.id, r.name))
+    }
+    routeBaseCoordsRef.current = map
+    basesByIdRef.current = new Map(basesState.map((b) => [b.id, b]))
+  }, [basesState, allRoutes])
+
+  // Recorridos guardados por ruta (polilíneas del mapa) y ruta
+  // seleccionada en el mapa: es la que se marca, la que se resalta y la
+  // que corre la unidad de prueba.
+  const [pathsByRoute, setPathsByRoute] = useState<Map<string, LatLng[]>>(new Map())
+  const pathsByRouteRef = useRef(new Map<string, LatLng[]>())
+  const [mapRouteId, setMapRouteId] = useState('')
+  // Marcar recorrido (solo el dueño): tocar el mapa agrega puntos de
+  // paso; se arrastran para moverlos y se guardan para la ruta.
+  const [markingPath, setMarkingPath] = useState(false)
+  const [draftPath, setDraftPath] = useState<LatLng[]>([])
+  // Unidad de prueba (microbús simulado PRUEBA, sin rol armado).
+  const [testRun, setTestRun] = useState<TestRun | null>(null)
+  const [testPos, setTestPos] = useState<{ lat: number; lng: number; at: Date } | null>(null)
+  const [testPaused, setTestPaused] = useState(false)
+  const [testBusy, setTestBusy] = useState(false)
+  const testRunRef = useRef<TestRun | null>(null)
+  const testProviderRef = useRef<SimulatedProvider | null>(null)
+  const testPathRef = useRef<LatLng[]>([])
+  const testPrevPosRef = useRef<{ lat: number; lng: number; at: Date } | null>(null)
+
+  useEffect(() => {
+    pathsByRouteRef.current = pathsByRoute
+  }, [pathsByRoute])
+
+  useEffect(() => {
+    if (!mapRouteId && allRoutes.length > 0) setMapRouteId(allRoutes[0].id)
+  }, [allRoutes, mapRouteId])
 
   useEffect(() => {
     let alive = true
@@ -155,6 +225,18 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
         const allCps = await fetchAllCheckpoints(routes.map((x) => x.id))
         if (!alive) return
         setCheckpointsState(allCps)
+        // Bases de todas las rutas: en el mapa sale un marcador por
+        // nombre de lugar (CENTRAL es una sola aunque cada ruta tenga
+        // su fila) y con ellas se detecta la salida por GPS.
+        const allBases = await fetchAllBases(routes.map((x) => x.id))
+        if (!alive) return
+        setBasesState(allBases)
+        basesByIdRef.current = new Map(allBases.map((b) => [b.id, b]))
+        // Recorridos guardados: el mapa dibuja el de cada ruta y el
+        // simulador lo sigue cuando existe.
+        const allPaths = await fetchAllRoutePaths(routes.map((x) => x.id))
+        if (!alive) return
+        setPathsByRoute(allPaths)
         const cpsByRoute = new Map<string, Checkpoint[]>()
         for (const cp of allCps) {
           const list = cpsByRoute.get(cp.route_id) ?? []
@@ -202,6 +284,19 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
         setWorkingCount(working)
         setItemUnit(itemToUnit)
         setTracked(trackedList)
+        // Salidas reales ya registradas hoy: con ellas la hora esperada
+        // de cada checada se cuenta desde la salida real, no desde el
+        // TURNO programado.
+        const deps = await fetchDeparturesByItems(trackedList.map((t) => t.item.id))
+        if (!alive) return
+        const depsByItem = new Map<string, Map<number, RoundDeparture>>()
+        for (const t of trackedList) {
+          const rows = deps.filter((d) => d.item_id === t.item.id)
+          if (rows.length > 0) {
+            depsByItem.set(t.item.id, toRoundDepartures(rows, basesByIdRef.current))
+          }
+        }
+        departuresRef.current = depsByItem
         const [checkins, exp] = await Promise.all([
           fetchCheckins(r.map((x) => x.id)),
           fetchPermitsExpiring(
@@ -272,7 +367,75 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
       data.tracked.find((t) => pos.itemId !== null && t.item.id === pos.itemId) ??
       data.tracked.find((t) => t.unitNumber === pos.unitNumber)
     if (!unit) return
-    const expected = expectedCheckinsForItem(unit.role, unit.rounds, unit.checkpoints, unit.times)
+    const itemDepartures = departuresRef.current.get(unit.item.id) ?? new Map<number, RoundDeparture>()
+    let expected = expectedCheckinsForItem(
+      unit.role,
+      unit.rounds,
+      unit.checkpoints,
+      unit.times,
+      itemDepartures,
+    )
+    // Salida automática por GPS: la unidad ESTABA en una base (dentro
+    // de ~100 m) y la nueva posición está FUERA. Se registra la salida
+    // sola para su siguiente vuelta pendiente desde esa base (una por
+    // vuelta; si ya tiene salida o no le toca ese tramo, no se anota
+    // nada). La salida recién registrada cambia la hora esperada de
+    // este tramo, así que se recalcula antes de revisar el cruce.
+    if (prevPos) {
+      const routeBases = routeBaseCoordsRef.current.get(unit.routeId) ?? []
+      for (const rb of routeBases) {
+        if (!findBaseExit({ prev: prevPos, lat: pos.lat, lng: pos.lng, base: rb })) continue
+        const depRound = findPendingDepartureForExit({
+          itemId: unit.item.id,
+          rounds: unit.rounds,
+          expected,
+          doneKeys: data.dedup,
+          departures: itemDepartures,
+          baseSide: rb.side,
+        })
+        if (depRound === null) continue
+        try {
+          const dep = await registerDeparture({
+            userId,
+            routeId: unit.routeId,
+            itemId: unit.item.id,
+            roundIndex: depRound,
+            baseId: rb.baseId || null,
+            baseName: rb.name,
+            unitId: unit.unitId,
+            departedAt: pos.at,
+            source: 'gps',
+          })
+          const next = new Map(itemDepartures)
+          next.set(depRound, {
+            at: new Date(dep.departed_at),
+            baseName: dep.base_name,
+            baseSide: rb.side,
+            source: 'gps',
+          })
+          departuresRef.current.set(unit.item.id, next)
+          expected = expectedCheckinsForItem(
+            unit.role,
+            unit.rounds,
+            unit.checkpoints,
+            unit.times,
+            next,
+          )
+          setNotices((prev) => [
+            {
+              id: dep.id,
+              text: formatDepartureNotice(unit.unitNumber, dep.base_name, pos.at),
+              at: pos.at,
+              late: false,
+            },
+            ...prev,
+          ].slice(0, 20))
+        } catch (e) {
+          setMapError(e instanceof Error ? e.message : 'No se pudo registrar la salida')
+        }
+        break // una salida por posición
+      }
+    }
     const pending = findPendingCrossing({
       prev: prevPos,
       lat: pos.lat,
@@ -305,6 +468,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
         pending.expected.checkpoint.name,
         pending.crossedAt,
         pending.expected.expectedAt,
+        pending.expected.departure,
       )
       setNotices((prev) =>
         [{ id: registered.id, text, at: pending.crossedAt, late: registered.status === 'tarde' }, ...prev].slice(0, 20),
@@ -323,7 +487,11 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   useEffect(() => {
     if (!simOn && !liveOn) return
     const providers: PositionProvider[] = []
-    if (simOn) providers.push(new SimulatedProvider(buildSimConfigs(liveDataRef.current.tracked)))
+    if (simOn) {
+      providers.push(
+        new SimulatedProvider(buildSimConfigs(liveDataRef.current.tracked, pathsByRouteRef.current)),
+      )
+    }
     if (liveOn && GPS_API_URL) providers.push(new HttpPollingProvider(GPS_API_URL))
     if (providers.length === 0) return
     const unsubs = providers.map((p) => p.subscribe((pos) => void handlePositionRef.current(pos)))
@@ -340,6 +508,13 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   async function reloadCheckpoints() {
     const allCps = await fetchAllCheckpoints(allRoutes.map((x) => x.id))
     setCheckpointsState(allCps)
+  }
+
+  /** Vuelve a cargar las bases de todas las rutas (tras agregar una o
+   *  moverla en el mapa). */
+  async function reloadBases() {
+    const allBases = await fetchAllBases(allRoutes.map((x) => x.id))
+    setBasesState(allBases)
   }
 
   async function handleCreateCheckpoint() {
@@ -373,6 +548,38 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
       )
     } catch (e) {
       setMapError(e instanceof Error ? e.message : 'No se pudo crear el punto')
+    }
+  }
+
+  /** Crear una base tocando el mapa (solo el dueño): nace con las
+   *  coordenadas del punto tocado, así que ya se ve en su lugar real.
+   *  Las bases con el mismo nombre son el mismo lugar en el mapa. */
+  async function handleCreateBase() {
+    if (!pendingBasePoint || !newBaseName.trim() || !newBaseRouteId) return
+    try {
+      await addBase(
+        newBaseRouteId,
+        newBaseName,
+        newBaseSide,
+        String(pendingBasePoint.lat),
+        String(pendingBasePoint.lng),
+      )
+      await reloadBases()
+      setPlacingBase(false)
+      setPendingBasePoint(null)
+      setNewBaseName('')
+      setMapError(null)
+      setNotices((prev) => [
+        {
+          id: `base-add-${Date.now()}`,
+          text: `Base ${newBaseName.trim()} creada — ya se ve en el mapa.`,
+          at: new Date(),
+          late: false,
+        },
+        ...prev,
+      ].slice(0, 20))
+    } catch (e) {
+      setMapError(e instanceof Error ? e.message : 'No se pudo crear la base')
     }
   }
 
@@ -483,6 +690,275 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     }
   }
 
+  /** Al soltar una base en el mapa (solo el dueño): se actualizan
+   *  TODAS las filas con ese nombre — las bases con el mismo nombre
+   *  son el mismo lugar (CENTRAL es una sola aunque cada ruta tenga su
+   *  fila). */
+  async function handleBaseDragged(name: string, lat: number, lng: number) {
+    const group = groupBasesByName(basesState).find(
+      (g) => g.name.trim().toUpperCase() === name.trim().toUpperCase(),
+    )
+    const ids = group?.baseIds ?? basesState.filter((b) => b.name === name).map((b) => b.id)
+    if (ids.length === 0) return
+    try {
+      await Promise.all(ids.map((id) => updateBasePosition(id, lat, lng)))
+      setBasesState((prev) => prev.map((b) => (ids.includes(b.id) ? { ...b, lat, lng } : b)))
+      setMapError(null)
+      setNotices((prev) => [
+        {
+          id: `base-${name}-${Date.now()}`,
+          text: `Base ${name} movida a ${lat.toFixed(5)}, ${lng.toFixed(5)} — guardada.`,
+          at: new Date(),
+          late: false,
+        },
+        ...prev,
+      ].slice(0, 20))
+    } catch (e) {
+      setMapError(
+        e instanceof Error ? e.message : 'No se pudo guardar la nueva posición de la base',
+      )
+    }
+  }
+
+  /** Vuelve a cargar los recorridos guardados de todas las rutas. */
+  async function reloadPaths() {
+    const allPaths = await fetchAllRoutePaths(allRoutes.map((x) => x.id))
+    setPathsByRoute(allPaths)
+  }
+
+  /** Empieza a marcar el recorrido de la ruta seleccionada: el borrador
+   *  nace con el recorrido guardado (si hay) para editarlo. */
+  function handleStartMarking() {
+    if (!mapRouteId) return
+    setMarkingPath(true)
+    setDraftPath([...(pathsByRoute.get(mapRouteId) ?? [])])
+    setPlacing(false)
+    setPendingPoint(null)
+    setPlacingBase(false)
+    setPendingBasePoint(null)
+  }
+
+  async function handleSavePath() {
+    if (!mapRouteId) return
+    try {
+      await saveRoutePath(mapRouteId, draftPath)
+      await reloadPaths()
+      setMarkingPath(false)
+      setDraftPath([])
+      setMapError(null)
+      const routeName = routeNames.get(mapRouteId) ?? 'ruta'
+      setNotices((prev) => [
+        {
+          id: `path-${mapRouteId}-${Date.now()}`,
+          text:
+            draftPath.length === 0
+              ? `Recorrido de ${routeName} borrado.`
+              : `Recorrido de ${routeName} guardado con ${draftPath.length} puntos.`,
+          at: new Date(),
+          late: false,
+        },
+        ...prev,
+      ].slice(0, 20))
+    } catch (e) {
+      setMapError(e instanceof Error ? e.message : 'No se pudo guardar el recorrido')
+    }
+  }
+
+  async function handleDeletePath() {
+    if (!mapRouteId) return
+    const routeName = routeNames.get(mapRouteId) ?? 'ruta'
+    if (!window.confirm(`¿Borrar el recorrido guardado de ${routeName}?`)) return
+    try {
+      await deleteRoutePath(mapRouteId)
+      await reloadPaths()
+      setDraftPath([])
+      setMapError(null)
+    } catch (e) {
+      setMapError(e instanceof Error ? e.message : 'No se pudo borrar el recorrido')
+    }
+  }
+
+  /** Una posición de la unidad de prueba: se revisa la salida de la
+   *  base, los cruces de meta y el cambio de tramo. Todo en memoria:
+   *  sus checadas no se guardan en las checadas del día (no hay rol). */
+  function handleTestPosition(pos: UnitPosition) {
+    const run = testRunRef.current
+    if (!run || run.finished) return
+    const prevPos = testPrevPosRef.current
+    testPrevPosRef.current = { lat: pos.lat, lng: pos.lng, at: pos.at }
+    setTestPos({ lat: pos.lat, lng: pos.lng, at: pos.at })
+    // Salida de la base de este tramo (CENTRAL en salida, destino en
+    // retorno): estaba dentro y salió.
+    const routeBases = routeBaseCoordsRef.current.get(run.routeId) ?? []
+    const base = routeBases.find((b) => b.side === (run.leg === 'salida' ? 'central' : 'destino'))
+    if (prevPos && base && run.legDepartureAt === null) {
+      if (findBaseExit({ prev: prevPos, lat: pos.lat, lng: pos.lng, base })) {
+        run.legDepartureAt = pos.at
+        setNotices((prev) => [
+          {
+            id: `test-dep-${Date.now()}`,
+            text: formatDepartureNotice(TEST_UNIT_NUMBER, base.name, pos.at),
+            at: pos.at,
+            late: false,
+          },
+          ...prev,
+        ].slice(0, 20))
+      }
+    }
+    const record = testUnitCrossing(run, prevPos, pos)
+    if (record) {
+      setTestRun({ ...run })
+      setNotices((prev) => [
+        { id: record.id, text: record.notice, at: record.actualAt, late: record.status === 'tarde' },
+        ...prev,
+      ].slice(0, 20))
+    }
+    const event = testUnitLegEvent(run, pos, testPathRef.current)
+    if (event === 'turnaround') {
+      run.leg = 'retorno'
+      run.retornoStartedAt = pos.at
+      run.legDepartureAt = pos.at
+      setTestRun({ ...run })
+      setNotices((prev) => [
+        {
+          id: `test-turn-${Date.now()}`,
+          text: `${TEST_UNIT_NUMBER} llegó a ${run.destinationName} — vuelve a CENTRAL.`,
+          at: pos.at,
+          late: false,
+        },
+        ...prev,
+      ].slice(0, 20))
+    } else if (event === 'complete') {
+      run.finished = true
+      testProviderRef.current?.stop()
+      testProviderRef.current = null
+      setTestPos(null)
+      setTestPaused(false)
+      setTestRun({ ...run })
+      setNotices((prev) => [
+        {
+          id: `test-done-${Date.now()}`,
+          text: `${TEST_UNIT_NUMBER} completó el recorrido de ${run.routeName}.`,
+          at: pos.at,
+          late: false,
+        },
+        ...prev,
+      ].slice(0, 20))
+    }
+  }
+  const handleTestPositionRef = useRef(handleTestPosition)
+  useEffect(() => {
+    handleTestPositionRef.current = handleTestPosition
+  })
+  useEffect(() => {
+    testRunRef.current = testRun
+  }, [testRun])
+
+  // Al salir del Tablero, se detiene la unidad de prueba.
+  useEffect(
+    () => () => {
+      testProviderRef.current?.stop()
+    },
+    [],
+  )
+
+  /** Lanza la unidad de prueba en la ruta seleccionada: sin rol armado.
+   *  Sale de su base, sigue el recorrido guardado (o el corredor recto)
+   *  y cruza las líneas de checada como una unidad real. */
+  async function handleStartTest() {
+    if (!mapRouteId || testProviderRef.current) return
+    setTestBusy(true)
+    setMapError(null)
+    try {
+      const routeName = routeNames.get(mapRouteId) ?? 'ruta'
+      const cps = await fetchCheckpoints(mapRouteId)
+      const times = await fetchAllCheckpointTimes(cps.map((c) => c.id))
+      const resolved = cps.map((cp) => {
+        const res = resolveCheckpointCoord(cp.name, cp.lat, cp.lng)
+        return res ? { ...cp, lat: res.lat, lng: res.lng } : cp
+      })
+      const saved = pathsByRouteRef.current.get(mapRouteId) ?? []
+      const path = buildSimPath(
+        resolved
+          .filter((c) => c.lat !== null && c.lng !== null)
+          .map((c) => ({ lat: c.lat as number, lng: c.lng as number })),
+        saved.length >= 2 ? saved : null,
+        routeName,
+      )
+      if (path.length < 2) {
+        setMapError('No hay camino para simular en esta ruta.')
+        return
+      }
+      const destBase = (routeBaseCoordsRef.current.get(mapRouteId) ?? []).find(
+        (b) => b.side === 'destino',
+      )
+      const run = createTestRun({
+        routeId: mapRouteId,
+        routeName,
+        destinationName: destBase?.name ?? routeName,
+        checkpoints: resolved,
+        times,
+        workDate: todayLocal(),
+        startedAt: new Date(),
+      })
+      const provider = new SimulatedProvider([
+        {
+          unitId: TEST_UNIT_ID,
+          unitNumber: TEST_UNIT_NUMBER,
+          roleId: null,
+          itemId: TEST_UNIT_ID,
+          path,
+          speedKmh: 30,
+        },
+      ])
+      testPathRef.current = path
+      testPrevPosRef.current = null
+      testRunRef.current = run
+      setTestRun(run)
+      setTestPos(null)
+      setTestPaused(false)
+      provider.subscribe((pos) => void handleTestPositionRef.current(pos))
+      provider.start()
+      testProviderRef.current = provider
+      setNotices((prev) => [
+        {
+          id: `test-start-${Date.now()}`,
+          text: `${TEST_UNIT_NUMBER} salió a probar el recorrido de ${routeName}.`,
+          at: new Date(),
+          late: false,
+        },
+        ...prev,
+      ].slice(0, 20))
+    } catch (e) {
+      setMapError(e instanceof Error ? e.message : 'No se pudo lanzar la unidad de prueba')
+    } finally {
+      setTestBusy(false)
+    }
+  }
+
+  function handlePauseTest() {
+    const provider = testProviderRef.current
+    if (!provider || !testRunRef.current || testRunRef.current.finished) return
+    if (testPaused) {
+      provider.start()
+      setTestPaused(false)
+    } else {
+      provider.stop()
+      setTestPaused(true)
+    }
+  }
+
+  function handleStopTest() {
+    testProviderRef.current?.stop()
+    testProviderRef.current = null
+    if (testRunRef.current) {
+      testRunRef.current.finished = true
+      setTestRun({ ...testRunRef.current })
+    }
+    setTestPos(null)
+    setTestPaused(false)
+  }
+
   const checkinsByUnit = useMemo(() => {
     const byItem = new Map<string, string>()
     for (const t of tracked) byItem.set(t.item.id, t.unitId)
@@ -497,21 +973,43 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     return out
   }, [todayCheckins, tracked])
 
-  const mapUnits: MapUnit[] = useMemo(
+  const mapUnits: MapUnit[] = useMemo(() => {
+    const out: MapUnit[] = tracked
+      .filter((t) => positions.has(t.unitId))
+      .map((t) => {
+        const pos = positions.get(t.unitId) as MapPosition
+        return {
+          unitId: t.unitId,
+          unitNumber: t.unitNumber,
+          lat: pos.lat,
+          lng: pos.lng,
+          status: unitDayStatus(checkinsByUnit.get(t.unitId) ?? []),
+        }
+      })
+    // Unidad de prueba (PRUEBA, morada): no es del rol del día.
+    if (testPos) {
+      out.push({
+        unitId: TEST_UNIT_ID,
+        unitNumber: TEST_UNIT_NUMBER,
+        lat: testPos.lat,
+        lng: testPos.lng,
+        status: 'prueba',
+      })
+    }
+    return out
+  }, [tracked, positions, checkinsByUnit, testPos])
+
+  const testActive = testRun !== null && !testRun.finished
+
+  const mapRoutePaths = useMemo(
     () =>
-      tracked
-        .filter((t) => positions.has(t.unitId))
-        .map((t) => {
-          const pos = positions.get(t.unitId) as MapPosition
-          return {
-            unitId: t.unitId,
-            unitNumber: t.unitNumber,
-            lat: pos.lat,
-            lng: pos.lng,
-            status: unitDayStatus(checkinsByUnit.get(t.unitId) ?? []),
-          }
-        }),
-    [tracked, positions, checkinsByUnit],
+      allRoutes.map((r) => ({
+        routeId: r.id,
+        routeName: r.name,
+        points: pathsByRoute.get(r.id) ?? [],
+        selected: r.id === mapRouteId,
+      })),
+    [allRoutes, pathsByRoute, mapRouteId],
   )
 
   const mapCheckpoints: MapCheckpoint[] = useMemo(
@@ -524,18 +1022,43 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   )
 
   const mapBases: MapBase[] = useMemo(() => {
+    // Un marcador por nombre de lugar: CENTRAL es una sola aunque cada
+    // ruta tenga su fila. Sin filas en la base, la aproximada de
+    // arranque (CENTRAL + el destino de cada ruta con rol hoy), por el
+    // mismo agrupado para que los destinos no se encimen.
+    const grouped = groupBasesByName(basesState)
+    if (grouped.length > 0) return grouped
+    const approxRows: Base[] = [
+      {
+        id: 'approx-central',
+        route_id: '',
+        name: 'CENTRAL',
+        side: 'central',
+        lat: null,
+        lng: null,
+        created_at: '',
+      },
+    ]
     const seen = new Set<string>()
-    const out: MapBase[] = [{ name: 'CENTRAL', ...APPROX_CENTRAL }]
     for (const t of tracked) {
       if (seen.has(t.routeName)) continue
       seen.add(t.routeName)
-      out.push({ name: t.routeName, ...approxDestinationCoord(t.routeName) })
+      approxRows.push({
+        id: `approx-${t.routeName}`,
+        route_id: '',
+        name: t.routeName,
+        side: 'destino',
+        lat: null,
+        lng: null,
+        created_at: '',
+      })
     }
-    return out
-  }, [tracked])
+    return groupBasesByName(approxRows)
+  }, [basesState, tracked])
 
   const lastNotice = notices[0] ?? null
   const hasApprox = mapCheckpoints.some((c) => c.approximate)
+  const hasApproxBases = mapBases.some((b) => b.approximate)
 
   if (loading) {
     return (
@@ -605,6 +1128,10 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
                 onClick={() => {
                   setPlacing((v) => !v)
                   setPendingPoint(null)
+                  setPlacingBase(false)
+                  setPendingBasePoint(null)
+                  setMarkingPath(false)
+                  setDraftPath([])
                   if (allRoutes.length > 0) setNewCpRouteId(allRoutes[0].id)
                 }}
                 aria-pressed={placing}
@@ -612,6 +1139,50 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
                 ＋ Agregar punto
               </button>
             )}
+            {isOwner && (
+              <button
+                className="btn btn-ghost"
+                type="button"
+                onClick={() => {
+                  setPlacingBase((v) => !v)
+                  setPendingBasePoint(null)
+                  setPlacing(false)
+                  setPendingPoint(null)
+                  setMarkingPath(false)
+                  setDraftPath([])
+                  if (allRoutes.length > 0) setNewBaseRouteId(allRoutes[0].id)
+                }}
+                aria-pressed={placingBase}
+              >
+                ＋ Agregar base
+              </button>
+            )}
+            {isOwner && (
+              <button
+                className="btn btn-ghost"
+                type="button"
+                onClick={() => {
+                  if (markingPath) {
+                    setMarkingPath(false)
+                    setDraftPath([])
+                  } else {
+                    handleStartMarking()
+                  }
+                }}
+                aria-pressed={markingPath}
+              >
+                ✎ Marcar recorrido
+              </button>
+            )}
+            <Field label="Ruta del mapa">
+              <select value={mapRouteId} onChange={(e) => setMapRouteId(e.target.value)}>
+                {allRoutes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
           </div>
         </div>
         {mapError && <p className="bad">{mapError}</p>}
@@ -624,17 +1195,32 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           units={mapUnits}
           checkpoints={mapCheckpoints}
           bases={mapBases}
+          routePaths={mapRoutePaths}
+          draftPath={markingPath ? draftPath : null}
+          onDraftPointDragged={(index, lat, lng) =>
+            setDraftPath((prev) => prev.map((p, i) => (i === index ? { lat, lng } : p)))
+          }
+          onDraftPointDelete={(index) =>
+            setDraftPath((prev) => prev.filter((_, i) => i !== index))
+          }
           center={APPROX_CENTRAL}
           canDrag
           onCheckpointDragged={(id, lat, lng) => void handleCheckpointDragged(id, lat, lng)}
           onCheckpointLineChanged={(id, bearingDeg, lineLengthM) =>
             void handleCheckpointLineChanged(id, bearingDeg, lineLengthM)
           }
-          placing={placing}
-          onMapClick={(lat, lng) => setPendingPoint({ lat, lng })}
-          pendingPoint={pendingPoint}
+          placing={placing || placingBase || markingPath}
+          onMapClick={(lat, lng) => {
+            if (markingPath) setDraftPath((prev) => [...prev, { lat, lng }])
+            else if (placingBase) setPendingBasePoint({ lat, lng })
+            else setPendingPoint({ lat, lng })
+          }}
+          pendingPoint={placingBase ? pendingBasePoint : pendingPoint}
+          pendingLabel={placingBase ? 'Nueva base' : 'Nuevo punto'}
           canDelete={isOwner}
           onCheckpointDelete={(id, name) => void handleDeleteCheckpoint(id, name)}
+          canDragBases={isOwner}
+          onBaseDragged={(name, lat, lng) => void handleBaseDragged(name, lat, lng)}
         />
         {placing && (
           <div className="card">
@@ -707,6 +1293,171 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
             )}
           </div>
         )}
+        {placingBase && (
+          <div className="card">
+            <h3 className="section-title">Base nueva</h3>
+            {pendingBasePoint ? (
+              <>
+                <p className="muted">
+                  Ubicación: {pendingBasePoint.lat.toFixed(5)}, {pendingBasePoint.lng.toFixed(5)} ·
+                  la base nace ahí y luego la mueves arrastrándola.
+                </p>
+                <div className="row">
+                  <Field label="Nombre de la base">
+                    <input
+                      value={newBaseName}
+                      onChange={(e) => setNewBaseName(e.target.value)}
+                      placeholder="BASE PEDREGAL"
+                    />
+                  </Field>
+                  <Field label="Ruta">
+                    <select
+                      value={newBaseRouteId}
+                      onChange={(e) => setNewBaseRouteId(e.target.value)}
+                    >
+                      {allRoutes.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Extremo">
+                    <div className="row">
+                      <button
+                        type="button"
+                        className={`chip ${newBaseSide === 'central' ? 'chip-ok' : 'chip-muted'}`}
+                        onClick={() => setNewBaseSide('central')}
+                      >
+                        Central
+                      </button>
+                      <button
+                        type="button"
+                        className={`chip ${newBaseSide === 'destino' ? 'chip-ok' : 'chip-muted'}`}
+                        onClick={() => setNewBaseSide('destino')}
+                      >
+                        Destino
+                      </button>
+                    </div>
+                  </Field>
+                  <Button
+                    onClick={() => void handleCreateBase()}
+                    disabled={!newBaseName.trim() || !newBaseRouteId}
+                  >
+                    Crear base
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setPlacingBase(false)
+                      setPendingBasePoint(null)
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="muted">
+                Toca el mapa en el lugar de la base nueva. Las bases con el mismo nombre son el
+                mismo lugar en el mapa.
+              </p>
+            )}
+          </div>
+        )}
+        {markingPath && (
+          <div className="card">
+            <h3 className="section-title">
+              Recorrido de {routeNames.get(mapRouteId) ?? 'ruta'}
+            </h3>
+            <p className="muted">
+              Toca el mapa para agregar puntos de paso del recorrido, por la carretera que deben
+              tomar las unidades. Arrastra un punto para moverlo; tócalo para quitarlo.
+              {draftPath.length > 0
+                ? ` Llevas ${draftPath.length} punto${draftPath.length === 1 ? '' : 's'}.`
+                : ' Todavía no hay puntos.'}
+            </p>
+            <div className="row">
+              <Button onClick={() => void handleSavePath()}>
+                Guardar recorrido
+              </Button>
+              <Button onClick={() => setDraftPath([])} disabled={draftPath.length === 0}>
+                Limpiar
+              </Button>
+              {(pathsByRoute.get(mapRouteId) ?? []).length > 0 && (
+                <Button onClick={() => void handleDeletePath()}>Borrar guardado</Button>
+              )}
+              <Button
+                onClick={() => {
+                  setMarkingPath(false)
+                  setDraftPath([])
+                }}
+              >
+                Cancelar
+              </Button>
+            </div>
+          </div>
+        )}
+        <div className="card">
+          <h3 className="section-title">Unidad de prueba</h3>
+          <p className="muted">
+            Un microbús simulado (PRUEBA, morado) que hace el recorrido completo de la ruta
+            elegida sin necesitar rol armado: sale de su base, cruza las líneas de checada y
+            dispara avisos como una unidad real. Sus checadas son solo de prueba y no se
+            guardan en las checadas del día.
+          </p>
+          <div className="row">
+            <Button
+              onClick={() => void handleStartTest()}
+              disabled={testBusy || testActive || !mapRouteId}
+            >
+              Probar recorrido
+            </Button>
+            <Button onClick={handlePauseTest} disabled={!testActive}>
+              {testPaused ? 'Reanudar' : 'Pausar'}
+            </Button>
+            <Button onClick={handleStopTest} disabled={!testActive}>
+              Detener
+            </Button>
+            {testRun && (
+              <span className="muted">
+                PRUEBA · {testRun.routeName} ·{' '}
+                {testRun.finished
+                  ? 'recorrido terminado'
+                  : testRun.leg === 'salida'
+                    ? 'de salida'
+                    : 'de retorno'}
+                {testPaused && !testRun.finished ? ' · en pausa' : ''} ·{' '}
+                {testRun.checkins.length} checada
+                {testRun.checkins.length === 1 ? '' : 's'}
+              </span>
+            )}
+          </div>
+          {testRun && testRun.checkins.length > 0 && (
+            <div className="list" style={{ marginTop: '0.6rem' }}>
+              {testRun.checkins.map((c) => (
+                <div key={c.id} className="list-row">
+                  <div>
+                    <b>
+                      PRUEBA · {c.checkpointName} · {c.roundIndex}ª vuelta
+                    </b>
+                    <div className="muted">
+                      Esperada {timeLabel(c.expectedAt.toISOString())} · Real{' '}
+                      {timeLabel(c.actualAt.toISOString())} ·{' '}
+                      {c.deltaMinutes === 0
+                        ? 'a tiempo'
+                        : `${Math.abs(c.deltaMinutes)} min ${c.status === 'tarde' ? 'tarde' : 'temprano'}`}
+                    </div>
+                  </div>
+                  <span
+                    className={`chip ${c.status === 'tarde' ? 'chip-late' : c.status === 'temprano' ? 'chip-early' : 'chip-ok'}`}
+                  >
+                    {c.status === 'tarde' ? 'Tarde' : c.status === 'temprano' ? 'Temprano' : 'A tiempo'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="map-bar">
           <div className="map-legend">
             <span>
@@ -725,8 +1476,19 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
               Sin checadas
             </span>
             <span>
+              <span className="dot" style={{ background: '#7c3aed' }} />
+              Unidad de prueba (PRUEBA)
+            </span>
+            <span>
+              Recorrido: línea azul (la ruta seleccionada); las demás rutas, tenues
+            </span>
+            <span>
               Meta: línea de lado a lado — arrastra el centro para moverla, los extremos para
               girarla o alargarla
+            </span>
+            <span>
+              Base: cuadro azul — el dueño la arrastra para ubicarla; las bases con el mismo
+              nombre son el mismo lugar. ＋ Agregar base: toca el mapa para crear una.
             </span>
             <span>Mapa: satélite por defecto; cambia la capa arriba a la derecha.</span>
             {isOwner && <span>Toca una meta para quitarla.</span>}
@@ -737,6 +1499,12 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
             Las metas marcadas como «aprox.» están en su posición estimada sobre el corredor
             Tulancingo–Cuautepec. Arrástralas en el mapa a su lugar real: la posición queda
             guardada.
+          </p>
+        )}
+        {hasApproxBases && (
+          <p className="muted">
+            Las bases marcadas como «aprox.» están en su posición estimada. Arrástralas en el
+            mapa a su lugar real: la posición queda guardada.
           </p>
         )}
         {tracked.length === 0 && (

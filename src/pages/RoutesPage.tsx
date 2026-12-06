@@ -4,10 +4,12 @@ import {
   addBase,
   addCheckpoint,
   addRoute,
+  deleteBase,
   deleteCheckpoint,
   fetchBases,
   fetchCheckpoints,
   fetchRoutes,
+  updateBase,
 } from '../lib/data'
 import type { Base, BaseSide, Checkpoint, CheckpointDirection, Route, UserLevel } from '../lib/checador'
 
@@ -25,6 +27,13 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
   const [baseSide, setBaseSide] = useState<BaseSide>('central')
   const [baseLat, setBaseLat] = useState('')
   const [baseLng, setBaseLng] = useState('')
+  // Edición de una base (solo el dueño): nombre y coordenadas. El
+  // extremo (Central/Destino) no se cambia: es lo que la hace ser
+  // CENTRAL o destino.
+  const [editingBaseId, setEditingBaseId] = useState<string | null>(null)
+  const [editBaseName, setEditBaseName] = useState('')
+  const [editBaseLat, setEditBaseLat] = useState('')
+  const [editBaseLng, setEditBaseLng] = useState('')
   const [cpName, setCpName] = useState('')
   const [cpDirection, setCpDirection] = useState<CheckpointDirection>('salida')
   const [cpLat, setCpLat] = useState('')
@@ -136,6 +145,44 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
     }
   }
 
+  function handleStartEditBase(b: Base) {
+    setEditingBaseId(b.id)
+    setEditBaseName(b.name)
+    setEditBaseLat(b.lat !== null ? String(b.lat) : '')
+    setEditBaseLng(b.lng !== null ? String(b.lng) : '')
+  }
+
+  async function handleSaveBase() {
+    if (!selectedId || !editingBaseId || !editBaseName.trim()) return
+    try {
+      await updateBase(editingBaseId, {
+        name: editBaseName,
+        lat: editBaseLat,
+        lng: editBaseLng,
+      })
+      setEditingBaseId(null)
+      setBases(await fetchBases(selectedId))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error de conexión')
+    }
+  }
+
+  async function handleDeleteBase(b: Base) {
+    if (!selectedId) return
+    if (
+      !window.confirm(
+        `¿Quitar la base ${b.name}? Las salidas ya registradas desde ella se quedan, con su nombre.`,
+      )
+    )
+      return
+    try {
+      await deleteBase(b.id)
+      setBases(await fetchBases(selectedId))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error de conexión')
+    }
+  }
+
   if (loading) {
     return (
       <div className="page">
@@ -199,18 +246,79 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
         <>
           <div className="card">
             <h2 className="section-title">Bases de {selected.name}</h2>
+            <p className="muted">
+              Desde una base se cuenta el tiempo de salida de las unidades: en «Checadas de
+              hoy» se anota «Salió de BASE X» y el GPS también la registra solo cuando la unidad
+              sale de ella. Las bases con el mismo nombre son el mismo lugar en el mapa (CENTRAL
+              es una sola aunque cada ruta tenga su fila): también se ubican arrastrándolas en el
+              Tablero, o se crean tocando el mapa con «＋ Agregar base».
+            </p>
             <div className="list">
-              {bases.map((b) => (
-                <div key={b.id} className="list-row">
-                  <b>{b.name}</b>
-                  <span className="chip chip-muted">{b.side === 'central' ? 'Central' : 'Destino'}</span>
-                  {b.lat !== null && b.lng !== null && (
-                    <span className="muted">
-                      {b.lat}, {b.lng}
-                    </span>
-                  )}
-                </div>
-              ))}
+              {bases.map((b) =>
+                editingBaseId === b.id ? (
+                  <div key={b.id} className="list-row">
+                    <div className="row">
+                      <Field label="Nombre de la base">
+                        <input
+                          value={editBaseName}
+                          onChange={(e) => setEditBaseName(e.target.value)}
+                          placeholder="CENTRAL"
+                        />
+                      </Field>
+                      <Field label="Latitud (opcional)">
+                        <input
+                          value={editBaseLat}
+                          onChange={(e) => setEditBaseLat(e.target.value)}
+                          inputMode="decimal"
+                          placeholder="20.0858"
+                        />
+                      </Field>
+                      <Field label="Longitud (opcional)">
+                        <input
+                          value={editBaseLng}
+                          onChange={(e) => setEditBaseLng(e.target.value)}
+                          inputMode="decimal"
+                          placeholder="-98.3594"
+                        />
+                      </Field>
+                      <Button onClick={handleSaveBase} disabled={!editBaseName.trim()}>
+                        Guardar
+                      </Button>
+                      <Button onClick={() => setEditingBaseId(null)}>Cancelar</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div key={b.id} className="list-row">
+                    <b>{b.name}</b>
+                    <span className="chip chip-muted">{b.side === 'central' ? 'Central' : 'Destino'}</span>
+                    {b.lat !== null && b.lng !== null ? (
+                      <span className="muted">
+                        {b.lat}, {b.lng}
+                      </span>
+                    ) : (
+                      <span className="muted">sin ubicación — aparece aproximada en el mapa</span>
+                    )}
+                    {isOwner && (
+                      <>
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => handleStartEditBase(b)}
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          className="link bad"
+                          onClick={() => handleDeleteBase(b)}
+                        >
+                          Quitar
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ),
+              )}
               {bases.length === 0 && <p className="muted">Sin bases todavía.</p>}
             </div>
             <div className="row" style={{ marginTop: '0.6rem' }}>

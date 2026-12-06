@@ -143,6 +143,34 @@
   background: #64748b;
 }
 
+/* Unidad de prueba (PRUEBA): morada, claramente distinta de las
+ * unidades del rol del día. */
+.um-unit--prueba {
+  background: #7c3aed;
+}
+
+/* Punto de paso del borrador de recorrido: círculo azul con su número. */
+.um-path-point {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #2563eb;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: grab;
+}
+
+.um-path-point:active {
+  cursor: grabbing;
+}
+
 /* Marcador META: bandera a cuadros sobre un mástil, con el nombre del
  * punto debajo. */
 .um-flag-wrap {
@@ -209,7 +237,9 @@
   cursor: grabbing;
 }
 
-/* Marcador de referencia (CENTRAL / destino): punto discreto con nombre. */
+/* Marcador de una base (CENTRAL / destino): un cuadro azul con
+ *  nombre, distinto de las metas (banderas) y de las unidades
+ *  (círculos). La aproximada lleva el cuadro punteado. */
 .um-base-wrap {
   display: flex;
   flex-direction: column;
@@ -223,10 +253,15 @@
 .um-base-dot {
   width: 12px;
   height: 12px;
-  border-radius: 50%;
+  border-radius: 3px;
   border: 2px solid #fff;
-  background: #0f766e;
+  background: #1d4ed8;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+
+.um-base-dot--approx {
+  background: #93c5fd;
+  border-style: dashed;
 }
 
 .um-base-label {

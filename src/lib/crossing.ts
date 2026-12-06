@@ -260,23 +260,39 @@ export function findPendingCrossing(input: {
 }
 
 /** Texto del aviso de un cruce, como sale en el feed de Avisos del
- *  Tablero: "Unidad 20 cruzó BRAVO a las 6:02 — 3 min tarde". */
+ *  Tablero: "Unidad 20 cruzó BRAVO a las 6:02 — 3 min tarde". Con la
+ *  salida real de la vuelta (`departure`), muestra también desde qué
+ *  base salió y a qué hora, y los minutos que tardó de la base a la
+ *  checada: "Unidad 20 salió de CENTRAL 06:02, cruzó BRAVO a las 06:20
+ *  — 18 min, a tiempo" (con el número de unidad para que la checada de
+ *  la unidad de prueba se identifique como PRUEBA). */
 export function formatCrossingNotice(
   unitNumber: string,
   checkpointName: string,
   actual: Date,
   expected: Date,
+  departure?: { baseName: string; at: Date } | null,
 ): string {
   const delta = deltaMinutes(expected, actual)
   const status = classifyCheckin(delta)
   const when = timeLabel(actual.toISOString())
-  if (status === 'a_tiempo') {
-    return `Unidad ${unitNumber} cruzó ${checkpointName} a las ${when} — a tiempo`
+  if (!departure) {
+    if (status === 'a_tiempo') {
+      return `Unidad ${unitNumber} cruzó ${checkpointName} a las ${when} — a tiempo`
+    }
+    if (status === 'tarde') {
+      return `Unidad ${unitNumber} cruzó ${checkpointName} a las ${when} — ${delta} min tarde`
+    }
+    return `Unidad ${unitNumber} cruzó ${checkpointName} a las ${when} — ${Math.abs(delta)} min temprano`
   }
-  if (status === 'tarde') {
-    return `Unidad ${unitNumber} cruzó ${checkpointName} a las ${when} — ${delta} min tarde`
-  }
-  return `Unidad ${unitNumber} cruzó ${checkpointName} a las ${when} — ${Math.abs(delta)} min temprano`
+  const elapsed = Math.max(0, Math.round((actual.getTime() - departure.at.getTime()) / 60000))
+  const statusText =
+    status === 'a_tiempo'
+      ? 'a tiempo'
+      : status === 'tarde'
+        ? `${delta} min tarde`
+        : `${Math.abs(delta)} min temprano`
+  return `Unidad ${unitNumber} salió de ${departure.baseName} ${timeLabel(departure.at.toISOString())}, cruzó ${checkpointName} a las ${when} — ${elapsed} min, ${statusText}`
 }
 
 /** Etiqueta corta de la diferencia, para el mapa y el feed. */

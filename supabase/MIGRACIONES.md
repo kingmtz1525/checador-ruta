@@ -115,3 +115,19 @@ Archivo: `supabase/migrations/0004_linea_de_checada.sql`
 Agrega a `checador_checkpoints` dos columnas anulables: `bearing_deg` (orientación de la línea en grados desde el norte) y `line_length_m` (largo de la línea en metros). La checada ya no es un punto con radio: es UNA LÍNEA de lado a lado de la carretera y el cruce se detecta por intersección de segmentos (`src/lib/crossing.ts`), con la hora interpolada entre las dos posiciones. `radius_m` NO se borra: queda en la tabla sin uso para el cruce. Valores por defecto cuando son NULL (en `checkpointLine`): bearing 40° (perpendicular al corredor Tulancingo–Cuautepec, que va a ~130°) y largo 30 m. El mapa dibuja la línea (ya no el círculo) y se ajusta arrastrando el centro (mueve toda la línea) o un extremo (gira/alarga, guarda bearing y largo con `updateCheckpointLine`). Idempotente (DO block con `if not exists` sobre `information_schema.columns`).
 
 **Verificado al aplicar (2026-12-06 ~12:57 CST):** "Success. No rows returned" y la consulta de verificación devolvió las 2 columnas (`bearing_deg`, `line_length_m`). El código de la línea (commit afae65de) ya está en vivo, así que mover las líneas en el mapa ya se puede guardar.
+
+## 0005 — Salidas reales desde las bases (ESCRITA 2026-12-06, PENDIENTE DE APLICAR)
+
+Archivo: `supabase/migrations/0005_salidas_de_base.sql`
+
+Tabla nueva `public.checador_departures`: la salida REAL de una unidad desde una base (cuándo salió de verdad), para contar desde ahí los minutos hasta la checada — hoy solo existe el TURNO (salida programada). Una salida por vuelta: único (item_id, round_index). Columnas: user_id (quien la registra), route_id, item_id, round_index, base_id (ON DELETE SET NULL), base_name (foto del nombre al registrar, para que la salida siga diciendo de dónde salió aunque la base se borre después), unit_id (anulable), departed_at, source ('manual'/'gps'), created_at. RLS como `checador_checkins`: lectura por acceso a la ruta, escritura por quien puede editar el rol (el jefe solo lee). Nada referencia hoy a `checador_bases`, así que borrar una base es directo.
+
+**APLICADA Y VERIFICADA 2026-12-06 ~14:05 CST:** "Success. No rows returned"; verificación: la tabla existe (1 fila) y tiene las 2 políticas (`checador_departures_read`, `checador_departures_write`). Confirmado además por REST independiente (42501 = existe, sin permiso anon).
+
+## 0006 — Recorridos de cada ruta (ESCRITA 2026-12-06, PENDIENTE DE APLICAR)
+
+Archivo: `supabase/migrations/0006_recorridos_de_ruta.sql`
+
+Tabla nueva `public.checador_route_paths`: el recorrido que deben tomar las unidades de una ruta — puntos de paso (waypoints) marcados tocando el mapa en el Tablero (modo "Marcar recorrido"), en orden (order_index 0, 1, 2…), con lat/lng. Guardar un recorrido reemplaza los puntos de esa ruta. El simulador (unidad de prueba y unidades del rol) sigue el recorrido guardado cuando existe; si no, el corredor recto como hoy. RLS como `checador_bases`/`checador_checkpoints`: lectura por acceso a la ruta, escritura SOLO el dueño (solo él marca o edita recorridos).
+
+**APLICADA Y VERIFICADA 2026-12-06 ~14:07 CST:** "Success. No rows returned"; verificación: la tabla existe (1 fila) y tiene las 2 políticas (`checador_route_paths_owner`, `checador_route_paths_read`). Confirmado además por REST independiente (42501 = existe, sin permiso anon).
