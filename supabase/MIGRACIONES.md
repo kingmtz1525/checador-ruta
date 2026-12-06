@@ -89,3 +89,11 @@ dueño y crea el usuario con `email_confirm: true` + su fila en
 y NO se usa. Las posiciones las reporta el celular del chofer desde la app
 (modo chofer, GPS en primer plano); la ubicación en segundo plano queda para
 una fase posterior (necesita app nativa/Capacitor).
+
+## 0002 — Registros manuales del reporte del día (APLICADA 2026-12-05 ~22:50 CST)
+
+Archivo: `supabase/migrations/0002_report_entries.sql`
+
+Crea `checador_report_entries`: REGISTROS A MANO de lo que pasa durante el día, organizados por día y ruta. NO es un resumen automático de checadas: el checador anota lo que sucede (ej. "la unidad 20 se sale al taller", "la unidad 31 se sale con permiso"). Cada registro lleva ruta, día, número de unidad (texto libre, puede ir vacío si el suceso no es de una unidad), tipo ('taller', 'permiso', 'se_salio', 'sancion', 'otro') y nota libre. En esta v1 solo se agrega y se ve; sin editar ni borrar. RLS con el patrón de `checador_roles`: lectura con `checador_can_access_route(route_id)`, escritura con `checador_can_edit_route(route_id)` (dueño y checador con acceso escriben; jefe solo lee).
+
+**Verificado al aplicar (2026-12-05 ~22:50 CST):** la tabla existe en `public` y sus 2 políticas (`checador_report_entries_read`, `checador_report_entries_write`); REST confirma que existe (42501 = existe sin permiso anon, como corresponde al revoke). Pendiente de verificar en la app: que un checador sin acceso a una ruta no vea sus registros (select vacío).

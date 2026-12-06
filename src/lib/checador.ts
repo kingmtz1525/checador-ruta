@@ -296,6 +296,36 @@ export interface Position {
   recorded_at: string
 }
 
+/** Tipo de un registro manual del reporte del día. */
+export type ReportEntryType = 'taller' | 'permiso' | 'se_salio' | 'sancion' | 'otro'
+
+export const REPORT_ENTRY_TYPES: { value: ReportEntryType; label: string }[] = [
+  { value: 'taller', label: 'Taller' },
+  { value: 'permiso', label: 'Permiso' },
+  { value: 'se_salio', label: 'Se salió' },
+  { value: 'sancion', label: 'Sanción' },
+  { value: 'otro', label: 'Otro' },
+]
+
+export function reportEntryLabel(type: ReportEntryType): string {
+  return REPORT_ENTRY_TYPES.find((t) => t.value === type)?.label ?? type
+}
+
+/** Un registro manual del reporte del día: lo que pasó durante el día,
+ *  anotado a mano por el checador (ej. "la unidad 20 se sale al taller").
+ *  NO es un resumen automático de checadas. `unit_number` es texto libre
+ *  y puede ir vacío cuando el suceso no es de una unidad. */
+export interface ReportEntry {
+  id: string
+  user_id: string
+  route_id: string
+  work_date: string
+  unit_number: string
+  entry_type: ReportEntryType
+  note: string
+  created_at: string
+}
+
 /** Tolerancia de "a tiempo" en minutos, configurable en la app. */
 export const DEFAULT_TOLERANCE_MIN = 3
 
@@ -373,6 +403,16 @@ export function daysUntil(dateStr: string, from = new Date()): number {
   const target = new Date(y, mo - 1, da)
   const start = new Date(from.getFullYear(), from.getMonth(), from.getDate())
   return Math.round((target.getTime() - start.getTime()) / 86400000)
+}
+
+/** Estatus de un permiso según los días que faltan para vencer: por
+ *  vencer cuando faltan 15 días o menos. */
+export type PermitStatus = 'vigente' | 'por_vencer' | 'vencido'
+
+export function permitStatus(daysLeft: number): PermitStatus {
+  if (daysLeft < 0) return 'vencido'
+  if (daysLeft <= 15) return 'por_vencer'
+  return 'vigente'
 }
 
 /** Texto corto de la diferencia: "+5 min tarde", "a tiempo", "−4 min temprano". */

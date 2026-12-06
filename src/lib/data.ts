@@ -36,6 +36,8 @@ import type {
   DriverStatus,
   Permit,
   Position,
+  ReportEntry,
+  ReportEntryType,
   Role,
   RoleItem,
   RoleRound,
@@ -624,6 +626,36 @@ export async function fetchPermitsExpiring(
   }))
 }
 
+/** TODOS los permisos de todas las unidades (solo el dueño; RLS),
+ *  ordenados por vencimiento. */
+export async function fetchAllPermits(): Promise<(Permit & { unit_number: string })[]> {
+  const { data, error } = await supabase
+    .from('checador_permits')
+    .select('*, checador_units!inner(unit_number)')
+    .order('expires_at')
+  if (error) throw err(error)
+  return ((data ?? []) as (Permit & { checador_units: { unit_number: string } })[]).map((p) => ({
+    ...p,
+    unit_number: p.checador_units.unit_number,
+  }))
+}
+
+/** TODOS los registros de taller de todas las unidades (solo el dueño;
+ *  RLS), ordenados por fecha descendente. */
+export async function fetchAllWorkshops(): Promise<(Workshop & { unit_number: string })[]> {
+  const { data, error } = await supabase
+    .from('checador_workshops')
+    .select('*, checador_units!inner(unit_number)')
+    .order('work_date', { ascending: false })
+  if (error) throw err(error)
+  return ((data ?? []) as (Workshop & { checador_units: { unit_number: string } })[]).map(
+    (w) => ({
+      ...w,
+      unit_number: w.checador_units.unit_number,
+    }),
+  )
+}
+
 // ---------- Roles: instancia por día y ruta ----------
 
 /** Roles del día que el usuario puede ver (RLS: el dueño y el jefe
@@ -1084,6 +1116,50 @@ export async function registerCheckin(input: {
     .single()
   if (error) throw err(error)
   return data as Checkin
+}
+
+// ---------- Reportes: registros manuales del día ----------
+
+/** Registros manuales del reporte de un día y ruta, en orden cronológico. */
+export async function fetchReportEntries(
+  routeId: string,
+  workDate: string,
+): Promise<ReportEntry[]> {
+  const { data, error } = await supabase
+    .from('checador_report_entries')
+    .select('*')
+    .eq('route_id', routeId)
+    .eq('work_date', workDate)
+    .order('created_at')
+  if (error) throw err(error)
+  return (data ?? []) as ReportEntry[]
+}
+
+/** Agrega un registro manual al reporte del día (taller, permiso, se
+ *  salió, sanción u otro). El número de unidad es opcional: el suceso
+ *  puede no ser de una unidad. */
+export async function addReportEntry(input: {
+  userId: string
+  routeId: string
+  workDate: string
+  unitNumber: string
+  entryType: ReportEntryType
+  note: string
+}): Promise<ReportEntry> {
+  const { data, error } = await supabase
+    .from('checador_report_entries')
+    .insert({
+      user_id: input.userId,
+      route_id: input.routeId,
+      work_date: input.workDate,
+      unit_number: clean(input.unitNumber),
+      entry_type: input.entryType,
+      note: clean(input.note),
+    })
+    .select('*')
+    .single()
+  if (error) throw err(error)
+  return data as ReportEntry
 }
 
 // ---------- Posiciones (GPS del celular del chofer) ----------

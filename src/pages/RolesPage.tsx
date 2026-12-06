@@ -78,6 +78,9 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
   const [notes, setNotes] = useState('')
   const [newUnitId, setNewUnitId] = useState('')
   const [newShift, setNewShift] = useState('05:10')
+  // Estado del rol del día por ruta, para la lista de rutas.
+  const [routeStatus, setRouteStatus] = useState<Map<string, { ready: boolean; count: number }>>(new Map())
+  const [statusLoading, setStatusLoading] = useState(false)
 
   const route = routes.find((r) => r.id === routeId) ?? null
 
@@ -90,7 +93,8 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
         setRoutes(r)
         setUnits(u)
         setDrivers(d)
-        if (r.length > 0) setRouteId(r[0].id)
+        // Sin selección inicial: la lista de rutas es la pantalla de entrada
+        // y la ruta se elige tocando su tarjeta.
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : 'Error de conexión')
       } finally {
@@ -104,6 +108,12 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
 
   async function loadRole() {
     if (!routeId) return
+    // Limpia el rol anterior para no mostrar datos de otra ruta mientras carga.
+    setRole(null)
+    setItems([])
+    setNotes('')
+    setHasTemplate(false)
+    setHasPrevious(false)
     try {
       const r = await fetchRole(routeId, date)
       setRole(r)
@@ -128,6 +138,33 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
     loadRole()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeId, date])
+
+  // Estado del rol del día por ruta, para la lista de rutas: si ya existe
+  // el rol, cuántas unidades lleva; si no, "Sin rol todavía".
+  useEffect(() => {
+    if (routeId || routes.length === 0) return
+    let alive = true
+    setStatusLoading(true)
+    ;(async () => {
+      try {
+        const entries = await Promise.all(
+          routes.map(async (r) => {
+            const found = await fetchRole(r.id, date)
+            const count = found ? (await fetchItemsWithRounds(found.id)).length : 0
+            return [r.id, { ready: !!found, count }] as const
+          }),
+        )
+        if (alive) setRouteStatus(new Map(entries))
+      } catch (e) {
+        if (alive) setError(e instanceof Error ? e.message : 'Error de conexión')
+      } finally {
+        if (alive) setStatusLoading(false)
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [routes, date, routeId])
 
   const unitById = new Map(units.map((u) => [u.id, u]))
   const driverById = new Map(drivers.map((d) => [d.id, d]))
@@ -287,30 +324,62 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
       {error && <p className="bad">{error}</p>}
       {notice && <p className="good">{notice}</p>}
 
-      <div className="row">
-        <Field label="Fecha">
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </Field>
-        <Field label="Ruta">
+      {!route && (
+        <>
           <div className="row">
-            {routes.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                className={`chip ${r.id === routeId ? 'chip-ok' : 'chip-muted'}`}
-                onClick={() => setRouteId(r.id)}
-              >
-                {r.name}
-              </button>
-            ))}
+            <Field label="Fecha">
+              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            </Field>
+          </div>
+          <div className="stack-lg">
+            {routes.map((r) => {
+              const st = routeStatus.get(r.id)
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  className="route-card"
+                  onClick={() => {
+                    setNotice(null)
+                    setError(null)
+                    setRouteId(r.id)
+                  }}
+                >
+                  <span className="route-card-name">{r.name}</span>
+                  <span className="muted">
+                    {statusLoading || !st
+                      ? 'Revisando…'
+                      : st.ready
+                        ? `Rol listo: ${st.count} ${st.count === 1 ? 'unidad' : 'unidades'}`
+                        : 'Sin rol todavía'}
+                  </span>
+                </button>
+              )
+            })}
             {routes.length === 0 && (
-              <span className="muted">
-                Sin rutas visibles. El dueño las carga en «Tiempos de checada».
-              </span>
+              <p className="muted">Sin rutas visibles. El dueño las crea en «Rutas».</p>
             )}
           </div>
-        </Field>
-      </div>
+        </>
+      )}
+
+      {route && (
+        <div className="row">
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setNotice(null)
+              setError(null)
+              setRouteId('')
+            }}
+          >
+            ← Rutas
+          </Button>
+          <Field label="Fecha">
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+        </div>
+      )}
 
       {route && !role && (
         <div className="card">

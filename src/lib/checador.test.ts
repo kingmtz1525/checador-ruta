@@ -12,6 +12,7 @@ import {
   expectedMinutesFor,
   haversineMeters,
   isSpecialStatus,
+  permitStatus,
   roundLabel,
   sheetTimeTo24h,
   timeLabel,
@@ -269,5 +270,20 @@ describe('addMinutesToTime', () => {
   it('suma minutos y da la vuelta a medianoche', () => {
     expect(addMinutesToTime('05:10', 65)).toBe('06:15')
     expect(addMinutesToTime('23:30', 60)).toBe('00:30')
+  })
+})
+
+describe('permitStatus (estatus del permiso por días restantes)', () => {
+  it('vencido con días negativos', () => {
+    expect(permitStatus(-1)).toBe('vencido')
+  })
+
+  it('por vencer a 15 días o menos, incluido hoy', () => {
+    expect(permitStatus(0)).toBe('por_vencer')
+    expect(permitStatus(15)).toBe('por_vencer')
+  })
+
+  it('vigente con más de 15 días', () => {
+    expect(permitStatus(16)).toBe('vigente')
   })
 })
