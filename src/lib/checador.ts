@@ -1,0 +1,499 @@
+// Lógica pura del Checador Ruta: tiempos de checada, clasificación por
+// tolerancia y distancia geográfica. Sin Supabase aquí, para que se pueda
+// probar sin base de datos.
+//
+// Modelo fiel a la hoja real de Cesar ("TRABAJO CENTRAL", una pestaña por
+// día): 4 rutas (CUAUTEPEC, PEDREGAL, RINCONES, JALTEPEC), todas salen de la
+// base CENTRAL; el rol CAMBIA cada día (rotan unidades y turnos). Un rol es
+// una instancia por día y ruta, con sus RENGLONES (uno por unidad, con su
+// TURNO y sus vueltas); el rol se precarga copiando el día anterior o una
+// base guardada por ruta, y se edita. JALTEPEC no tiene vueltas: es una
+// lista de salidas (hora, unidad, marca "SD"). Las unidades se identifican
+// por número o por nombre (JOSÉ, JUNIOR, MARIBEL, CAPIBARA).
+//
+// Las CHECADAS son puntos INTERMEDIOS (BRAVO, PARAÍSO, CHURUBUSCO) con
+// tiempo esperado por banda horaria, no los extremos de la vuelta.
+//
+// La plataforma de GPS de las unidades (movilidad.com) es PARTICULAR y NO se
+// usa: el registro automático se hace con el GPS del celular del chofer.
+
+export type UnitStatus = 'activa' | 'taller' | 'fuera'
+export type DriverStatus = 'activo' | 'inactivo'
+export type WorkshopStatus = 'programado' | 'en_taller' | 'terminado'
+export type RoleStatus = 'programado' | 'en_curso' | 'terminado'
+
+/** Niveles de cuenta (3): 'dueno' = Cesar, checador de CENTRAL (ve todo,
+ *  incluido el apartado oculto "Unidades y datos", y gestiona cuentas y
+ *  rutas); 'jefe' = supervisor (ve todos los roles y el tablero de todas
+ *  las rutas, pero NO el apartado oculto, NO gestiona cuentas ni rutas y
+ *  NO edita nada); 'checador' = solo ve las rutas que se le asignaron. */
+export type UserLevel = 'dueno' | 'jefe' | 'checador'
+
+export const LEVEL_LABELS: Record<UserLevel, string> = {
+  dueno: 'Dueño',
+  jefe: 'Jefe',
+  checador: 'Checador',
+}
+
+/** Una cuenta del sistema: su nivel y su nombre para mostrar. */
+export interface ChecadorUser {
+  user_id: string
+  level: UserLevel
+  name: string
+  created_at: string
+}
+
+/** Una ruta asignada a un checador. */
+export interface RouteAccess {
+  user_id: string
+  route_id: string
+  granted_by: string | null
+  granted_at: string
+}
+
+/** Formato del rol de una ruta: 'vueltas' (Cuautepec, Pedregal, Rincones)
+ *  o 'salidas' (Jaltepec: lista de salidas HORARIO/UNIDAD). */
+export type RouteFormat = 'vueltas' | 'salidas'
+
+/** Extremo de la ruta: la base CENTRAL o el destino. */
+export type BaseSide = 'central' | 'destino'
+
+/** Sentido de una checada: la ida (sale de Central al destino) o el
+ *  retorno (sale del destino a Central). */
+export type CheckpointDirection = 'salida' | 'retorno'
+
+/** Estatus de una checada: por hora (a tiempo/tarde/temprano) o uno de los
+ *  estados especiales que aparecen en la hoja en vez de una hora. */
+export type CheckinStatus =
+  | 'a_tiempo'
+  | 'tarde'
+  | 'temprano'
+  | 'talacha'
+  | 'se_salio'
+  | 'pago'
+  | 'sancion'
+  | 'no_subio'
+  | 'no_llego'
+  | 'taller'
+  | 'permiso'
+
+export type CheckinSource = 'gps' | 'manual'
+
+/** Estados especiales de la hoja, con su etiqueta tal como se escribe. */
+export const SPECIAL_STATUSES: { value: CheckinStatus; label: string }[] = [
+  { value: 'talacha', label: 'TALACHA' },
+  { value: 'se_salio', label: 'SE SALIÓ' },
+  { value: 'pago', label: 'PAGO' },
+  { value: 'sancion', label: 'SANCION' },
+  { value: 'no_subio', label: 'NO SUBIO' },
+  { value: 'no_llego', label: 'NO LLEGO' },
+  { value: 'taller', label: 'TALLER' },
+  { value: 'permiso', label: 'PERMISO' },
+]
+
+/** ¿El estatus es uno de los especiales (sin hora real)? */
+export function isSpecialStatus(status: CheckinStatus): boolean {
+  return SPECIAL_STATUSES.some((s) => s.value === status)
+}
+
+export function specialLabel(status: CheckinStatus): string {
+  return SPECIAL_STATUSES.find((s) => s.value === status)?.label ?? status
+}
+
+export interface Route {
+  id: string
+  user_id: string
+  name: string
+  description: string
+  format: RouteFormat
+  created_at: string
+}
+
+export interface Base {
+  id: string
+  route_id: string
+  name: string
+  side: BaseSide
+  lat: number | null
+  lng: number | null
+  created_at: string
+}
+
+/** Checada: punto INTERMEDIO de control por ruta y sentido. NO es un
+ *  extremo de la vuelta: las llegadas a los extremos van en las vueltas
+ *  del rol. El tiempo esperado depende del horario: está en
+ *  `checador_checkpoint_times`, por banda horaria. */
+export interface Checkpoint {
+  id: string
+  route_id: string
+  name: string
+  order_index: number
+  direction: CheckpointDirection
+  lat: number | null
+  lng: number | null
+  radius_m: number
+  created_at: string
+}
+
+/** Tiempo esperado de una checada para una banda horaria: de `band_start`
+ *  a `band_end` (hora del día), el paso tarda `expected_minutes` desde la
+ *  salida. Los tiempos NO están en la hoja: los captura el checador en la
+ *  app, desde su experiencia (varían por el tráfico según la hora). */
+export interface CheckpointTime {
+  id: string
+  checkpoint_id: string
+  band_start: string
+  band_end: string
+  expected_minutes: number
+  created_at: string
+}
+
+export interface Driver {
+  id: string
+  user_id: string
+  name: string
+  phone: string
+  license: string
+  status: DriverStatus
+  created_at: string
+}
+
+export interface Unit {
+  id: string
+  user_id: string
+  unit_number: string
+  plates: string
+  brand: string
+  model_year: number | null
+  status: UnitStatus
+  driver_id: string | null
+  notes: string
+  created_at: string
+}
+
+export interface Workshop {
+  id: string
+  unit_id: string
+  work_date: string
+  description: string
+  cost: number
+  status: WorkshopStatus
+  created_at: string
+}
+
+export interface Permit {
+  id: string
+  unit_id: string
+  name: string
+  expires_at: string
+  notes: string
+  created_at: string
+}
+
+/** El rol de un día y ruta: la instancia que se precarga (copia del día
+ *  anterior o de la base guardada) y se edita. `notes` son las notas del
+ *  día: sustituciones, el aviso de errores y las notas al margen
+ *  (frecuencia y dinero). */
+export interface Role {
+  id: string
+  user_id: string
+  route_id: string
+  work_date: string
+  notes: string
+  status: RoleStatus
+  created_at: string
+}
+
+/** Un renglón del rol: una unidad con su TURNO (hora de inicio). En
+ *  Jaltepec el renglón es una SALIDA: `departure_time` es la hora de la
+ *  salida y `mark` guarda el prefijo "SD" cuando lo lleva; no tiene
+ *  vueltas. `note` es la nota libre del renglón. */
+export interface RoleItem {
+  id: string
+  role_id: string
+  unit_id: string | null
+  order_index: number
+  /** TURNO en rutas de vueltas; hora de la salida en Jaltepec (24 h). */
+  departure_time: string
+  driver_id: string | null
+  /** Marca de texto de la salida (ej. "SD" en Jaltepec). */
+  mark: string
+  note: string
+  created_at: string
+}
+
+/** Una vuelta de un renglón: las horas esperadas de llegada a los
+ *  extremos. Cada hora es nula por separado: la 7MA de Cuautepec/Pedregal
+ *  solo trae Central, y las vueltas 2-8 de Rincones traen una sola hora.
+ *  `status` es un estado especial de la hoja en vez de una hora; `note`
+ *  es nota libre (otra ruta, un rango, una anotación). */
+export interface RoleRound {
+  id: string
+  item_id: string
+  round_index: number
+  central_at: string | null
+  destination_at: string | null
+  status: CheckinStatus | null
+  note: string
+  created_at: string
+}
+
+/** Una vuelta de una base guardada (jsonb en `checador_role_templates`). */
+export interface TemplateRound {
+  round_index: number
+  central_at: string | null
+  destination_at: string | null
+  status: CheckinStatus | null
+  note: string
+}
+
+/** Un renglón de una base guardada (jsonb en `checador_role_templates`). */
+export interface TemplateItem {
+  unit_id: string | null
+  unit_number: string
+  order_index: number
+  departure_time: string
+  driver_id: string | null
+  mark: string
+  note: string
+  rounds: TemplateRound[]
+}
+
+/** Base guardada por ruta: unidades habituales + turnos base + patrón de
+ *  vueltas. Una por ruta; la app la copia para generar el rol de un día. */
+export interface RoleTemplate {
+  id: string
+  user_id: string
+  route_id: string
+  name: string
+  notes: string
+  items: TemplateItem[]
+  updated_at: string
+  created_at: string
+}
+
+export interface Checkin {
+  id: string
+  role_id: string
+  item_id: string
+  checkpoint_id: string
+  round_index: number
+  expected_at: string
+  actual_at: string | null
+  delta_minutes: number | null
+  status: CheckinStatus | null
+  source: CheckinSource | null
+  note: string
+  created_at: string
+}
+
+export interface Position {
+  id: string
+  unit_id: string
+  role_id: string | null
+  lat: number
+  lng: number
+  recorded_at: string
+}
+
+/** Tolerancia de "a tiempo" en minutos, configurable en la app. */
+export const DEFAULT_TOLERANCE_MIN = 3
+
+/** Radio de la tierra en metros (para haversine). */
+const EARTH_RADIUS_M = 6371000
+
+/** Minutos de diferencia entre la hora real y la esperada (real − esperado).
+ *  Positivo = tarde, negativo = temprano. */
+export function deltaMinutes(expected: Date, actual: Date): number {
+  return Math.round((actual.getTime() - expected.getTime()) / 60000)
+}
+
+/** Clasifica una checada por hora según su diferencia y la tolerancia. */
+export function classifyCheckin(delta: number, toleranceMin = DEFAULT_TOLERANCE_MIN): CheckinStatus {
+  if (delta > toleranceMin) return 'tarde'
+  if (delta < -toleranceMin) return 'temprano'
+  return 'a_tiempo'
+}
+
+/** Hora esperada de una checada: salida de la base + minutos esperados. */
+export function expectedAt(departure: Date, expectedMinutes: number): Date {
+  return new Date(departure.getTime() + expectedMinutes * 60000)
+}
+
+/** Etiqueta de una vuelta: 1 → "1ª vuelta". */
+export function roundLabel(n: number): string {
+  return `${n}ª vuelta`
+}
+
+/** Distancia en metros entre dos puntos (fórmula de haversine). */
+export function haversineMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const toRad = (d: number) => (d * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(a))
+}
+
+/** ¿La posición está dentro del radio (en metros) de la checada? */
+export function withinRadius(
+  lat: number,
+  lng: number,
+  checkpointLat: number,
+  checkpointLng: number,
+  radiusM: number,
+): boolean {
+  return haversineMeters(lat, lng, checkpointLat, checkpointLng) <= radiusM
+}
+
+/** Fecha local de hoy en formato YYYY-MM-DD (hora del teléfono). */
+export function todayLocal(d = new Date()): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+/** Une fecha (YYYY-MM-DD) y hora (HH:MM) en un Date local. */
+export function combineDateTime(date: string, time: string): Date {
+  const [y, mo, da] = date.split('-').map(Number)
+  const [h, mi] = time.split(':').map(Number)
+  return new Date(y, mo - 1, da, h, mi)
+}
+
+/** Días que faltan para que venza un permiso (negativo = ya vencido). */
+export function daysUntil(dateStr: string, from = new Date()): number {
+  const [y, mo, da] = dateStr.split('-').map(Number)
+  const target = new Date(y, mo - 1, da)
+  const start = new Date(from.getFullYear(), from.getMonth(), from.getDate())
+  return Math.round((target.getTime() - start.getTime()) / 86400000)
+}
+
+/** Texto corto de la diferencia: "+5 min tarde", "a tiempo", "−4 min temprano". */
+export function deltaLabel(delta: number, toleranceMin = DEFAULT_TOLERANCE_MIN): string {
+  const status = classifyCheckin(delta, toleranceMin)
+  if (status === 'a_tiempo') return 'a tiempo'
+  if (status === 'tarde') return `+${delta} min tarde`
+  return `${delta} min temprano`
+}
+
+/** Hora en formato HH:MM de un ISO/timestamptz (hora local). */
+export function timeLabel(iso: string): string {
+  const d = new Date(iso)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** Suma minutos a una hora HH:MM y devuelve HH:MM (da la vuelta a las
+ *  24 h si pasa de medianoche, como la hoja que escribe 1:52 = 13:52). */
+export function addMinutesToTime(time: string, minutes: number): string {
+  const [h, m] = time.split(':').map(Number)
+  const total = ((h * 60 + m + minutes) % 1440 + 1440) % 1440
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
+/** Horas de las vueltas derivadas del TURNO con el patrón de la ruta
+ *  (aprox: primera llegada a Central ~65 min después del turno, luego
+ *  cada tramo ~70 min, y así). SIEMPRE editables: es solo el punto de
+ *  partida; el checador ajusta cada hora. `lastCentralOnly` = la última
+ *  vuelta solo trae llegada a Central (Cuautepec/Pedregal, 7MA vuelta).
+ *  `singleTimeAfterFirst` = de la 2ª vuelta en adelante, una sola hora
+ *  (Rincones). */
+export function deriveRounds(
+  departureTime: string,
+  count: number,
+  opts: { lastCentralOnly?: boolean; singleTimeAfterFirst?: boolean } = {},
+): { centralAt: string | null; destinationAt: string | null }[] {
+  const out: { centralAt: string | null; destinationAt: string | null }[] = []
+  let cursor = departureTime
+  for (let i = 1; i <= count; i++) {
+    const isLast = i === count
+    const single = opts.singleTimeAfterFirst && i > 1
+    cursor = addMinutesToTime(cursor, i === 1 ? 65 : 70)
+    const centralAt = cursor
+    if (single || (opts.lastCentralOnly && isLast)) {
+      out.push({ centralAt, destinationAt: null })
+      continue
+    }
+    cursor = addMinutesToTime(cursor, 70)
+    out.push({ centralAt, destinationAt: cursor })
+  }
+  return out
+}
+
+/** Convierte una hora de la hoja (12 h SIN AM/PM, ej. "1:52" = 13:52) a
+ *  24 h ("HH:MM"). La jornada corre de ~05:00 a ~22:00: las horas 1-4 son
+ *  de la tarde (13-16), 5-11 de la mañana y 12 es mediodía. Devuelve null
+ *  si el texto no es una hora válida. La app guarda todo en 24 h. */
+export function sheetTimeTo24h(s: string): string | null {
+  const m = s.trim().match(/^(\d{1,2}):(\d{2})$/)
+  if (!m) return null
+  const h = Number(m[1])
+  const min = Number(m[2])
+  if (h < 1 || h > 12 || min > 59) return null
+  const h24 = h === 12 ? 12 : h <= 4 ? h + 12 : h
+  return `${String(h24).padStart(2, '0')}:${String(min).padStart(2, '0')}`
+}
+
+export interface ExpectedCheckin {
+  roundIndex: number
+  checkpoint: Checkpoint
+  /** Hora de salida de referencia de esa vuelta para la banda horaria:
+   *  en salida es la llegada a Central de la vuelta; en retorno, la
+   *  llegada al destino de la vuelta. */
+  departureRef: string
+  /** Hora esperada del paso; null si la checada no tiene tiempo
+   *  configurado para esa banda horaria. */
+  expectedAt: Date | null
+}
+
+/** Minutos esperados de una checada para una hora de salida (HH:MM):
+ *  la banda que contiene esa hora. Null si no hay banda configurada. */
+export function expectedMinutesFor(times: CheckpointTime[], departure: string): number | null {
+  const t = times.find((b) => b.band_start <= departure && departure < b.band_end)
+  return t ? t.expected_minutes : null
+}
+
+/** Checadas esperadas de UN RENGLÓN: por cada vuelta, cada checada
+ *  intermedia de la ruta, con su hora esperada según la banda horaria que
+ *  corresponde a la hora de salida de esa vuelta. Si una checada no tiene
+ *  tiempo configurado para esa banda, se lista con expectedAt null para que
+ *  el checador la configure. Si la vuelta no trae la hora de referencia
+ *  (ej. 7MA vuelta solo Central, o vueltas 2-8 de Rincones con una sola
+ *  hora), esa checada se omite. */
+export function expectedCheckinsForItem(
+  role: Role,
+  rounds: RoleRound[],
+  checkpoints: Checkpoint[],
+  times: CheckpointTime[],
+): ExpectedCheckin[] {
+  const out: ExpectedCheckin[] = []
+  const byCheckpoint = new Map<string, CheckpointTime[]>()
+  for (const t of times) {
+    const list = byCheckpoint.get(t.checkpoint_id) ?? []
+    list.push(t)
+    byCheckpoint.set(t.checkpoint_id, list)
+  }
+  for (const round of [...rounds].sort((a, b) => a.round_index - b.round_index)) {
+    for (const cp of [...checkpoints].sort((a, b) => a.order_index - b.order_index)) {
+      const departureRef = cp.direction === 'salida' ? round.central_at : round.destination_at
+      if (departureRef === null) continue
+      const minutes = expectedMinutesFor(byCheckpoint.get(cp.id) ?? [], departureRef)
+      out.push({
+        roundIndex: round.round_index,
+        checkpoint: cp,
+        departureRef,
+        expectedAt:
+          minutes === null
+            ? null
+            : new Date(combineDateTime(role.work_date, departureRef).getTime() + minutes * 60000),
+      })
+    }
+  }
+  return out
+}
