@@ -406,6 +406,157 @@ button.chip { font: inherit; cursor: pointer; }
   .stats { grid-template-columns: repeat(4, 1fr); }
 }
 
+/* Tabla editable del rol (tipo hoja de cálculo): renglones = unidades,
+   columnas = TURNO y vueltas (o salidas en Jaltepec). Scroll horizontal
+   en móvil; las dos primeras columnas quedan fijas al desplazar. */
+.role-grid-wrap {
+  overflow-x: auto;
+  margin: 0 -1rem;
+  padding: 0 1rem 0.2rem;
+}
+
+.role-grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+}
+
+.role-grid th,
+.role-grid td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.4rem 0.35rem;
+  vertical-align: top;
+  background: var(--card);
+  text-align: left;
+}
+
+.role-grid thead th {
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.role-grid th.rg-sticky,
+.role-grid td.rg-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+
+.role-grid th.rg-sticky2,
+.role-grid td.rg-sticky2 {
+  position: sticky;
+  left: 2.3rem;
+  z-index: 2;
+}
+
+.role-grid thead th.rg-sticky,
+.role-grid thead th.rg-sticky2 {
+  z-index: 4;
+}
+
+.role-grid .rg-order {
+  width: 2.3rem;
+  min-width: 2.3rem;
+  text-align: center;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.role-grid .rg-unit { min-width: 6.4rem; }
+.role-grid .rg-turno { min-width: 4.9rem; }
+.role-grid .rg-driver { min-width: 7rem; }
+.role-grid .rg-cell { min-width: 4.9rem; }
+.role-grid .rg-note { min-width: 7rem; }
+.role-grid .rg-actions { min-width: 7.4rem; white-space: nowrap; }
+
+.role-grid input,
+.role-grid select {
+  min-height: 40px;
+  padding: 0.3rem 0.4rem;
+  font-size: 0.95rem;
+  border-radius: 8px;
+  width: 100%;
+}
+
+.role-grid input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0.5rem 0.2rem;
+}
+
+.role-grid input.rg-invalid {
+  border-color: var(--err);
+  background: #fef2f2;
+}
+
+/* Nota de la vuelta / del renglón: discreta bajo la hora, con borde solo
+   al enfocarla, como una anotación al margen de la hoja. */
+.role-grid .rg-note-input {
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.8rem;
+  min-height: 30px;
+  padding: 0.15rem 0.35rem;
+  color: var(--muted);
+  margin-top: 0.25rem;
+}
+
+.role-grid .rg-note-input:focus {
+  border-color: var(--line);
+  background: #fff;
+  color: var(--ink);
+}
+
+.role-grid .rg-note-input::placeholder {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+/* Vuelta con estado: el estado ocupa la celda, como en la hoja. */
+.role-grid .rg-status-cell { min-width: 9rem; }
+.role-grid .rg-status-cell .chip { margin-bottom: 0.3rem; }
+.role-grid .rg-status-cell select { margin-bottom: 0.25rem; }
+
+.rg-cell-main {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.rg-x {
+  background: none;
+  border: none;
+  color: var(--err);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0.2rem;
+  min-width: 28px;
+  min-height: 28px;
+  flex-shrink: 0;
+}
+
+.rg-icon-btn {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: 40px;
+  height: 40px;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--ink);
+  margin-right: 0.25rem;
+}
+
+.rg-icon-btn.danger { color: var(--err); border-color: #fecaca; }
+.rg-icon-btn:active { border-color: var(--accent); }
+.rg-icon-btn:disabled { opacity: 0.55; cursor: default; }
+
 .level-chip {
   font-size: 0.75rem;
   font-weight: 700;
