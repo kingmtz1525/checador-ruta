@@ -107,3 +107,11 @@ Archivo: `supabase/migrations/0003_mas_estados.sql`
 Amplía el CHECK de `status` en `checador_role_rounds` y en `checador_checkins` de los 8 estados de la v0 a los 25 que usa la hoja real (conteo del archivo "TRABAJO CENTRAL": TALLER, MANTENIMIENTO, SIN CHOFER, PERMISO, ENFERMO, NO TRABAJO, DOCTOR, NO HUBO, NO SACO, DESCOMPUESTA, NO ARRANCÓ, SERVICIO, PONCHADO, VACÍO, PERSONAL, FAMILIAR, MOTOR, PUERTA, MUELLE, más TALACHA, SE SALIÓ, PAGO, SANCION, NO SUBIO, NO LLEGO). El CHECK de checkins conserva además 'a_tiempo', 'tarde' y 'temprano'. La app ya los trae en `SPECIAL_STATUSES` (`src/lib/checador.ts`) y en los alias de `detectStatusWord` (`src/lib/roleGrid.ts`: MANTTO, NO TRABAJA, PONCHADA, MÉDICO, P. PERSONAL, P. FAMILIAR, SALIO). Idempotente (DO block con `if exists`).
 
 **Verificado al aplicar (2026-12-06 ~11:47 CST):** "Success. No rows returned" y la consulta de verificación devolvió las 2 restricciones (`checador_role_rounds_status_check`, `checador_checkins_status_check`). El seed del rol de hoy (`supabase/seed_roles_2026-12-06.sql`, 323 INSERTs) ya puede aplicarse cuando Cesar entre primero a la app.
+
+## 0004 — Línea de checada (ESCRITA 2026-12-06, PENDIENTE DE APLICAR)
+
+Archivo: `supabase/migrations/0004_linea_de_checada.sql`
+
+Agrega a `checador_checkpoints` dos columnas anulables: `bearing_deg` (orientación de la línea en grados desde el norte) y `line_length_m` (largo de la línea en metros). La checada ya no es un punto con radio: es UNA LÍNEA de lado a lado de la carretera y el cruce se detecta por intersección de segmentos (`src/lib/crossing.ts`), con la hora interpolada entre las dos posiciones. `radius_m` NO se borra: queda en la tabla sin uso para el cruce. Valores por defecto cuando son NULL (en `checkpointLine`): bearing 40° (perpendicular al corredor Tulancingo–Cuautepec, que va a ~130°) y largo 30 m. El mapa dibuja la línea (ya no el círculo) y se ajusta arrastrando el centro (mueve toda la línea) o un extremo (gira/alarga, guarda bearing y largo con `updateCheckpointLine`). Idempotente (DO block con `if not exists` sobre `information_schema.columns`).
+
+**NO aplicar todavía:** se aplica con aprobación de Cesar, ANTES de que mueva las líneas en el mapa (sin las columnas, el arrastre de extremos no se puede guardar; el cruce por línea ya funciona con los valores por defecto porque el código tolera los NULL).

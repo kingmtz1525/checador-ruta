@@ -20,8 +20,8 @@ import {
   deltaMinutes,
   deriveRounds,
   expectedCheckinsForItem,
-  withinRadius,
 } from './checador'
+import { findPendingCrossing } from './crossing'
 import type {
   Base,
   BaseSide,
@@ -282,6 +282,19 @@ export async function updateCheckpointPosition(id: string, lat: number, lng: num
   const { error } = await supabase
     .from('checador_checkpoints')
     .update({ lat, lng })
+    .eq('id', id)
+  if (error) throw err(error)
+}
+
+/** Gira/alarga la línea de un punto de checada: guarda su orientación
+ *  (grados desde el norte) y su largo (metros). Lo usa el arrastre de
+ *  los extremos de la línea en el Tablero. Columnas de la migración
+ *  0004; si aún no está aplicada, la actualización falla y quien llama
+ *  muestra el error. */
+export async function updateCheckpointLine(id: string, bearingDeg: number, lineLengthM: number) {
+  const { error } = await supabase
+    .from('checador_checkpoints')
+    .update({ bearing_deg: bearingDeg, line_length_m: lineLengthM })
     .eq('id', id)
   if (error) throw err(error)
 }
@@ -1221,17 +1234,20 @@ export async function fetchLatestPositions(unitIds: string[]): Promise<Map<strin
   return out
 }
 
-/** Revisa una posición contra las checadas esperadas de un renglón
- *  (vueltas en orden, por cada punto intermedio): si la unidad está
- *  dentro del radio de una checada aún sin registrar y esa checada tiene
- *  tiempo configurado para su banda horaria, la registra con fuente
- *  'gps'. Devuelve la checada registrada, o null si ninguna aplica. */
+/** Revisa el segmento entre la posición anterior y la actual contra las
+ *  checadas esperadas de un renglón (vueltas en orden, por cada punto
+ *  intermedio): si la unidad CRUZÓ la línea de una checada aún sin
+ *  registrar y esa checada tiene tiempo configurado para su banda
+ *  horaria, la registra con fuente 'gps' y la hora interpolada del
+ *  cruce. Devuelve la checada registrada, o null si ninguna aplica
+ *  (pasar por un lado o detenerse antes de la línea no marca nada). */
 export async function autoCheckinFromPosition(input: {
   role: Role
   item: RoleItem
   rounds: RoleRound[]
   checkpoints: Checkpoint[]
   times: CheckpointTime[]
+  prev: { lat: number; lng: number; at: Date } | null
   lat: number
   lng: number
   now: Date
@@ -1242,23 +1258,26 @@ export async function autoCheckinFromPosition(input: {
     done.map((c) => `${c.item_id}:${c.checkpoint_id}:${c.round_index}`),
   )
   const expected = expectedCheckinsForItem(input.role, input.rounds, input.checkpoints, input.times)
-  for (const e of expected) {
-    if (e.expectedAt === null) continue
-    if (doneKeys.has(`${input.item.id}:${e.checkpoint.id}:${e.roundIndex}`)) continue
-    if (e.checkpoint.lat === null || e.checkpoint.lng === null) continue
-    if (!withinRadius(input.lat, input.lng, e.checkpoint.lat, e.checkpoint.lng, e.checkpoint.radius_m)) continue
-    return registerCheckin({
-      roleId: input.role.id,
-      itemId: input.item.id,
-      checkpointId: e.checkpoint.id,
-      roundIndex: e.roundIndex,
-      expected: e.expectedAt,
-      actual: input.now,
-      source: 'gps',
-      toleranceMin: input.toleranceMin,
-    })
-  }
-  return null
+  const pending = findPendingCrossing({
+    prev: input.prev,
+    lat: input.lat,
+    lng: input.lng,
+    at: input.now,
+    itemId: input.item.id,
+    expected,
+    doneKeys,
+  })
+  if (pending === null || pending.expected.expectedAt === null) return null
+  return registerCheckin({
+    roleId: input.role.id,
+    itemId: input.item.id,
+    checkpointId: pending.expected.checkpoint.id,
+    roundIndex: pending.expected.roundIndex,
+    expected: pending.expected.expectedAt,
+    actual: pending.crossedAt,
+    source: 'gps',
+    toleranceMin: input.toleranceMin,
+  })
 }
 
 export type { Position }

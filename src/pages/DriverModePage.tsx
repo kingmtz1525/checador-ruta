@@ -40,6 +40,9 @@ export default function DriverModePage({ userId }: { userId: string }) {
   const [sent, setSent] = useState(0)
   const [lastAuto, setLastAuto] = useState<Checkin | null>(null)
   const watchId = useRef<number | null>(null)
+  // Posición anterior: el cruce es el segmento entre la posición
+  // anterior y la actual (no un punto aislado).
+  const prevPosRef = useRef<{ lat: number; lng: number; at: Date } | null>(null)
   const dataRef = useRef({ rounds: [] as RoleRound[], checkpoints: [] as Checkpoint[], times: [] as CheckpointTime[] })
   const selectedRef = useRef<ItemOption | null>(null)
 
@@ -138,6 +141,8 @@ export default function DriverModePage({ userId }: { userId: string }) {
     const lng = pos.coords.longitude
     try {
       await addPosition({ unitId, roleId: sel.role.id, lat, lng, recordedAt: now })
+      const prevPos = prevPosRef.current
+      prevPosRef.current = { lat, lng, at: now }
       setLastPos({ lat, lng, at: now })
       setSent((n) => n + 1)
       const { rounds, checkpoints: cps, times: ts } = dataRef.current
@@ -147,6 +152,7 @@ export default function DriverModePage({ userId }: { userId: string }) {
         rounds,
         checkpoints: cps,
         times: ts,
+        prev: prevPos,
         lat,
         lng,
         now,

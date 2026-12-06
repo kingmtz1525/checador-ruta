@@ -186,11 +186,11 @@ describe('expectedCheckinsForItem (modelo de la hoja + bandas)', () => {
   const checkpoints = [
     {
       id: 'c1', route_id: 'rt1', name: 'BRAVO', order_index: 0, direction: 'salida',
-      lat: 20.09, lng: -98.36, radius_m: 100, created_at: '',
+      lat: 20.09, lng: -98.36, radius_m: 100, bearing_deg: null, line_length_m: null, created_at: '',
     },
     {
       id: 'c2', route_id: 'rt1', name: 'PARAÍSO', order_index: 1, direction: 'retorno',
-      lat: 20.1, lng: -98.4, radius_m: 100, created_at: '',
+      lat: 20.1, lng: -98.4, radius_m: 100, bearing_deg: null, line_length_m: null, created_at: '',
     },
   ] as Checkpoint[]
   const times = [

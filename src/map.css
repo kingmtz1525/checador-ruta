@@ -101,6 +101,22 @@
   font-weight: 400;
 }
 
+/* Extremo de la línea de checada: punto arrastrable para girar o
+ * alargar la línea. */
+.um-line-end {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #b45309;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+  cursor: grab;
+}
+
+.um-line-end:active {
+  cursor: grabbing;
+}
+
 /* Marcador de referencia (CENTRAL / destino): punto discreto con nombre. */
 .um-base-wrap {
   display: flex;

@@ -14,6 +14,7 @@ import {
   fetchRoutes,
   fetchUnits,
   registerCheckin,
+  updateCheckpointLine,
   updateCheckpointPosition,
 } from '../lib/data'
 import { daysUntil, deltaLabel, expectedCheckinsForItem, specialLabel, timeLabel, todayLocal } from '../lib/checador'
@@ -110,6 +111,9 @@ export default function Home({ userId }: { userId: string }) {
   // proveedor en cada cambio (las metas se pueden arrastrar en caliente).
   const liveDataRef = useRef({ tracked: [] as TrackedUnit[], dedup: new CrossingDedup() })
   const lastSavedRef = useRef(new Map<string, number>())
+  // Posición anterior por unidad: el cruce es el segmento entre la
+  // posición anterior y la actual (no un punto aislado).
+  const prevPosRef = useRef(new Map<string, { lat: number; lng: number; at: Date }>())
 
   useEffect(() => {
     liveDataRef.current.tracked = tracked
@@ -219,15 +223,18 @@ export default function Home({ userId }: { userId: string }) {
   }, [userId])
 
   // Cada posición que llega (de cualquier proveedor): se guarda en el
-  // historial y se revisa si cruzó una meta. Sin duplicados: la
-  // deduplicación en sesión (`CrossingDedup`, sembrada con las checadas
-  // del día) y el `registerCheckin` que no duplica en base de datos.
+  // historial y se revisa si el segmento desde la posición anterior
+  // cruzó la línea de una meta. Sin duplicados: la deduplicación en
+  // sesión (`CrossingDedup`, sembrada con las checadas del día) y el
+  // `registerCheckin` que no duplica en base de datos.
   async function handlePosition(pos: UnitPosition) {
     setPositions((prev) => {
       const next = new Map(prev)
       next.set(pos.unitId, { lat: pos.lat, lng: pos.lng, at: pos.at })
       return next
     })
+    const prevPos = prevPosRef.current.get(pos.unitId) ?? null
+    prevPosRef.current.set(pos.unitId, { lat: pos.lat, lng: pos.lng, at: pos.at })
     const last = lastSavedRef.current.get(pos.unitId) ?? 0
     if (pos.at.getTime() - last >= 10000) {
       lastSavedRef.current.set(pos.unitId, pos.at.getTime())
@@ -250,8 +257,10 @@ export default function Home({ userId }: { userId: string }) {
     if (!unit) return
     const expected = expectedCheckinsForItem(unit.role, unit.rounds, unit.checkpoints, unit.times)
     const pending = findPendingCrossing({
+      prev: prevPos,
       lat: pos.lat,
       lng: pos.lng,
+      at: pos.at,
       itemId: unit.item.id,
       expected,
       doneKeys: data.dedup,
@@ -264,7 +273,7 @@ export default function Home({ userId }: { userId: string }) {
         checkpointId: pending.expected.checkpoint.id,
         roundIndex: pending.expected.roundIndex,
         expected: pending.expected.expectedAt,
-        actual: pos.at,
+        actual: pending.crossedAt,
         source: 'gps',
       })
       data.dedup.mark(crossingKey(unit.item.id, pending.expected.checkpoint.id, pending.expected.roundIndex))
@@ -277,11 +286,11 @@ export default function Home({ userId }: { userId: string }) {
       const text = formatCrossingNotice(
         unit.unitNumber,
         pending.expected.checkpoint.name,
-        pos.at,
+        pending.crossedAt,
         pending.expected.expectedAt,
       )
       setNotices((prev) =>
-        [{ id: registered.id, text, at: pos.at, late: registered.status === 'tarde' }, ...prev].slice(0, 20),
+        [{ id: registered.id, text, at: pending.crossedAt, late: registered.status === 'tarde' }, ...prev].slice(0, 20),
       )
     } catch (e) {
       setMapError(e instanceof Error ? e.message : 'No se pudo registrar la checada')
@@ -344,6 +353,47 @@ export default function Home({ userId }: { userId: string }) {
     }
   }
 
+  async function handleCheckpointLineChanged(
+    checkpointId: string,
+    bearingDeg: number,
+    lineLengthM: number,
+  ) {
+    const name =
+      liveDataRef.current.tracked
+        .flatMap((t) => t.checkpoints)
+        .find((c) => c.id === checkpointId)?.name ?? 'checada'
+    try {
+      await updateCheckpointLine(checkpointId, bearingDeg, lineLengthM)
+      setCheckpointsState((prev) =>
+        prev.map((c) =>
+          c.id === checkpointId ? { ...c, bearing_deg: bearingDeg, line_length_m: lineLengthM } : c,
+        ),
+      )
+      setTracked((prev) =>
+        prev.map((t) => ({
+          ...t,
+          checkpoints: t.checkpoints.map((c) =>
+            c.id === checkpointId ? { ...c, bearing_deg: bearingDeg, line_length_m: lineLengthM } : c,
+          ),
+        })),
+      )
+      setMapError(null)
+      setNotices((prev) =>
+        [
+          {
+            id: `line-${checkpointId}-${Date.now()}`,
+            text: `Meta ${name} ajustada: ${Math.round(bearingDeg)}° × ${Math.round(lineLengthM)} m — guardada.`,
+            at: new Date(),
+            late: false,
+          },
+          ...prev,
+        ].slice(0, 20),
+      )
+    } catch (e) {
+      setMapError(e instanceof Error ? e.message : 'No se pudo guardar el ajuste de la meta')
+    }
+  }
+
   const checkinsByUnit = useMemo(() => {
     const byItem = new Map<string, string>()
     for (const t of tracked) byItem.set(t.item.id, t.unitId)
@@ -380,7 +430,17 @@ export default function Home({ userId }: { userId: string }) {
       checkpointsState.flatMap((c) => {
         const res = resolveCheckpointCoord(c.name, c.lat, c.lng)
         return res
-          ? [{ id: c.id, name: c.name, lat: res.lat, lng: res.lng, radiusM: c.radius_m, approximate: res.approximate }]
+          ? [
+              {
+                id: c.id,
+                name: c.name,
+                lat: res.lat,
+                lng: res.lng,
+                bearingDeg: c.bearing_deg ?? null,
+                lineLengthM: c.line_length_m ?? null,
+                approximate: res.approximate,
+              },
+            ]
           : []
       }),
     [checkpointsState],
@@ -476,6 +536,9 @@ export default function Home({ userId }: { userId: string }) {
           center={APPROX_CENTRAL}
           canDrag
           onCheckpointDragged={(id, lat, lng) => void handleCheckpointDragged(id, lat, lng)}
+          onCheckpointLineChanged={(id, bearingDeg, lineLengthM) =>
+            void handleCheckpointLineChanged(id, bearingDeg, lineLengthM)
+          }
         />
         <div className="map-bar">
           <div className="map-legend">
@@ -494,7 +557,10 @@ export default function Home({ userId }: { userId: string }) {
               <span className="dot" style={{ background: '#64748b' }} />
               Sin checadas
             </span>
-            <span>Meta: bandera a cuadros (arrastra para moverla)</span>
+            <span>
+              Meta: línea de lado a lado — arrastra el centro para moverla, los extremos para
+              girarla o alargarla
+            </span>
           </div>
         </div>
         {hasApprox && (

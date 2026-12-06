@@ -167,7 +167,18 @@ export interface Checkpoint {
   direction: CheckpointDirection
   lat: number | null
   lng: number | null
+  /** Radio en metros (legado): el cruce ya NO lo usa; la checada es una
+   *  línea de lado a lado de la carretera (ver `bearing_deg` y
+   *  `line_length_m`). Se conserva en la base sin borrarlo. */
   radius_m: number
+  /** Orientación de la línea de checada, en grados desde el norte;
+   *  NULL = 40° (perpendicular al corredor Tulancingo–Cuautepec).
+   *  Columna de la migración 0004; antes de aplicarla llega undefined
+   *  y `checkpointLine` usa el valor por defecto. */
+  bearing_deg: number | null
+  /** Largo de la línea de checada en metros; NULL = 30 m. Igual que
+   *  `bearing_deg`: columna de la migración 0004. */
+  line_length_m: number | null
   created_at: string
 }
 
