@@ -25,7 +25,7 @@ interface NavItem {
 
 function navFor(level: UserLevel): NavItem[] {
   const items: NavItem[] = [
-    { to: '/', label: 'Tablero', end: true },
+    { to: '/tablero', label: 'Tablero' },
     { to: '/roles', label: 'Roles' },
   ]
   // Unidades, Permisos y Taller solo existen para el dueño: para los
@@ -115,7 +115,11 @@ function Shell({ session, level }: { session: Session; level: UserLevel }) {
       )}
       <main className="content">
         <Routes>
-          <Route path="/" element={<Home userId={userId} />} />
+          {/* Roles es el destino principal: al abrir la app se cae directo
+              en el rol del día, sin pasar por el Tablero. El Tablero sigue
+              en el menú, en /tablero. */}
+          <Route path="/" element={<Navigate to="/roles" replace />} />
+          <Route path="/tablero" element={<Home userId={userId} />} />
           <Route path="/checadas" element={<CheckinsPage level={level} />} />
           <Route path="/roles" element={<RolesPage userId={userId} level={level} />} />
           <Route path="/rutas" element={<RoutesPage userId={userId} level={level} />} />
@@ -142,7 +146,7 @@ function Shell({ session, level }: { session: Session; level: UserLevel }) {
             path="/checadores"
             element={isOwner ? <CheckersPage /> : <Navigate to="/" replace />}
           />
-          <Route path="*" element={<Home userId={userId} />} />
+          <Route path="*" element={<Navigate to="/roles" replace />} />
         </Routes>
       </main>
     </div>

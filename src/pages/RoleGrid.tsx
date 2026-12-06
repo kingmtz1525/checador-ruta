@@ -25,6 +25,7 @@ import {
   deriveRounds,
   specialLabel,
 } from '../lib/checador'
+import { statusTone } from '../lib/statusTone'
 import {
   DEFAULT_ROUND_COUNT,
   buildSalidasColumns,
@@ -807,7 +808,7 @@ export default function RoleGrid({
         const span = single || lastOnly ? 1 : 2
         cells.push(
           <td key={`r${i}`} colSpan={span} className="rg-cell rg-status-cell">
-            <span className="chip chip-special">{specialLabel(round.status)}</span>
+            <span className={`chip chip-status st-${statusTone(round.status)}`}>{specialLabel(round.status)}</span>
             {canEdit && (
               <select
                 value={round.status}
@@ -995,7 +996,7 @@ export default function RoleGrid({
                   <th scope="col" rowSpan={2} className="rg-sticky2">
                     UNIDAD
                   </th>
-                  <th scope="col" rowSpan={2}>
+                  <th scope="col" rowSpan={2} className="rg-sticky3">
                     TURNO
                   </th>
                   <th scope="col" rowSpan={2}>
@@ -1087,7 +1088,7 @@ export default function RoleGrid({
                 <tr key={item.id}>
                   <td className="rg-order rg-sticky">{idx + 1}</td>
                   <td className="rg-unit rg-sticky2">{unitSelect(item)}</td>
-                  <td className="rg-turno">
+                  <td className="rg-turno rg-sticky3">
                     <CellText
                       value={to12hDisplay(item.departure_time)}
                       label="TURNO"

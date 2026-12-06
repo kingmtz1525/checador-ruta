@@ -68,6 +68,52 @@ La Edge Function `supabase/functions/checador-users` crea cuentas
 La plataforma de las unidades (movilidad.com) es PARTICULAR y NO se usa.
 Las posiciones las reporta el celular del chofer desde la app.
 
+## Mapa en vivo (Tablero)
+
+- **Mapa**: Leaflet + OpenStreetMap (gratis, sin llave) en el Tablero. Las
+  unidades del rol del día son marcadores con su número; el color es su
+  estado del día (verde a tiempo, rojo tarde, azul temprano, gris sin
+  checadas). Los puntos de checada son METAS con bandera a cuadros y su
+  radio; CENTRAL y los destinos salen como referencia.
+- **Metas arrastrables**: al soltar una meta, su lat/lng queda guardada en
+  el checkpoint (`updateCheckpointPosition` en `src/lib/data.ts`).
+- **Coordenadas aproximadas**: CENTRAL (Tulancingo) 20.08189, -98.37034 y
+  Cuautepec 20.03737, -98.31381 son los puntos que dio Cesar; BRAVO,
+  PARAÍSO y CHURUBUSCO se interpolan sobre ese corredor (25 %, 60 % y 40
+  %). Son aproximaciones de arranque y viven SOLO en las constantes de
+  `src/lib/gps.ts` (`APPROX_CHECKPOINT_COORDS`); nunca se escriben en la
+  base de datos. El mapa marca las metas aproximadas como «aprox.» hasta
+  que Cesar las arrastra a su lugar real.
+- **Cruce de meta**: cuando una unidad entra en el radio de una checada
+  (100 m por defecto, editable por punto), se registra la checada en
+  automático con fuente 'gps', con su hora esperada según la banda
+  horaria y su diferencia (a tiempo / tarde / temprano). Sin duplicados:
+  un mismo cruce (unidad + punto + vuelta del día) solo se registra una
+  vez (deduplicación en sesión + `registerCheckin`, igual que el Modo
+  chofer). El cruce sale en el feed de «Avisos» del Tablero y en
+  «Checadas de hoy» con fuente GPS. Las posiciones se guardan en
+  `checador_positions` (máx. 1 cada 10 s por unidad). El aviso por
+  WhatsApp para tardanzas sigue donde estaba, en «Checadas de hoy».
+- **Proveedores de posiciones** (`src/lib/gps.ts`, interfaz
+  `PositionProvider` con `subscribe`, `getLatest`, `start`, `stop`):
+  - `SimulatedProvider` (demo): mueve las unidades del rol del día por el
+    corredor CENTRAL–destino a velocidad realista, va y vuelve, y cruza
+    los puntos. Se activa con el interruptor «Simulación» del Tablero,
+    apagado por defecto.
+  - `HttpPollingProvider` (esqueleto del GPS real): consulta cada 10 s el
+    endpoint de `VITE_GPS_API_URL`. El endpoint debe devolver JSON con
+    este formato (también se acepta el arreglo pelado):
+    ```json
+    { "units": [{ "unit": "20", "unit_id": "uuid…", "lat": 20.05518, "lng": -98.33642, "at": "2026-12-06T12:02:00-06:00", "speed_kmh": 32 }] }
+    ```
+    `unit` es el número o nombre de la unidad como en la hoja; `unit_id`
+    es opcional; `at` y `speed_kmh` también. Las entradas inválidas se
+    ignoran. Conectar la API real es ajustar el `fetch` de este proveedor
+    (URL, cabeceras, autenticación); el mapa y la lógica de cruces no
+    cambian. Lo que falta para conectarla: la URL del endpoint y su
+    documentación (cómo autenticarse, qué campo identifica a la unidad y
+    cada cuánto se actualiza).
+
 ## Desarrollo
 
 ```bash

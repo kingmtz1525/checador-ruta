@@ -16,6 +16,7 @@ import {
   updateRoleNotes,
 } from '../lib/data'
 import { todayLocal } from '../lib/checador'
+import { orderRouteTabs, resolveActiveRouteId } from '../lib/routeTabs'
 import type { Driver, Role, Route, Unit, UserLevel } from '../lib/checador'
 import RoleGrid from './RoleGrid'
 import type { ItemWithRounds } from './RoleGrid'
@@ -39,11 +40,13 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
   // Cambia cada vez que el rol se recarga de la base: la tabla editable
   // se sincroniza entonces (sus guardados de celda no recargan nada).
   const [roleVersion, setRoleVersion] = useState(0)
-  // Estado del rol del día por ruta, para la lista de rutas.
-  const [routeStatus, setRouteStatus] = useState<Map<string, { ready: boolean; count: number }>>(new Map())
-  const [statusLoading, setStatusLoading] = useState(false)
 
-  const route = routes.find((r) => r.id === routeId) ?? null
+  // Pestaña activa estilo Excel: la ruta elegida mientras siga visible;
+  // sin elección, la primera de la lista. La selección vive en este
+  // componente y se mantiene mientras se navega por las pestañas (cada
+  // cambio recarga solo el rol de esa ruta y fecha).
+  const activeRouteId = resolveActiveRouteId(routes, routeId)
+  const route = routes.find((r) => r.id === activeRouteId) ?? null
 
   useEffect(() => {
     let alive = true
@@ -51,11 +54,10 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
       try {
         const [r, u, d] = await Promise.all([fetchRoutes(), fetchUnits(), fetchDrivers()])
         if (!alive) return
-        setRoutes(r)
+        setRoutes(orderRouteTabs(r))
         setUnits(u)
         setDrivers(d)
-        // Sin selección inicial: la lista de rutas es la pantalla de entrada
-        // y la ruta se elige tocando su tarjeta.
+        // Sin selección inicial: la primera pestaña es la activa.
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : 'Error de conexión')
       } finally {
@@ -68,7 +70,7 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
   }, [])
 
   async function loadRole() {
-    if (!routeId) return
+    if (!activeRouteId) return
     // Limpia el rol anterior para no mostrar datos de otra ruta mientras carga.
     setRole(null)
     setItems([])
@@ -76,7 +78,7 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
     setHasTemplate(false)
     setHasPrevious(false)
     try {
-      const r = await fetchRole(routeId, date)
+      const r = await fetchRole(activeRouteId, date)
       setRole(r)
       setNotes(r?.notes ?? '')
       if (r) {
@@ -85,8 +87,8 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
       } else {
         setItems([])
         const [t, prev] = await Promise.all([
-          fetchTemplate(routeId),
-          fetchLatestRoleBefore(routeId, date),
+          fetchTemplate(activeRouteId),
+          fetchLatestRoleBefore(activeRouteId, date),
         ])
         setHasTemplate(!!t && t.items.length > 0)
         setHasPrevious(!!prev)
@@ -99,50 +101,23 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
   useEffect(() => {
     loadRole()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeId, date])
-
-  // Estado del rol del día por ruta, para la lista de rutas: si ya existe
-  // el rol, cuántas unidades lleva; si no, "Sin rol todavía".
-  useEffect(() => {
-    if (routeId || routes.length === 0) return
-    let alive = true
-    setStatusLoading(true)
-    ;(async () => {
-      try {
-        const entries = await Promise.all(
-          routes.map(async (r) => {
-            const found = await fetchRole(r.id, date)
-            const count = found ? (await fetchItemsWithRounds(found.id)).length : 0
-            return [r.id, { ready: !!found, count }] as const
-          }),
-        )
-        if (alive) setRouteStatus(new Map(entries))
-      } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : 'Error de conexión')
-      } finally {
-        if (alive) setStatusLoading(false)
-      }
-    })()
-    return () => {
-      alive = false
-    }
-  }, [routes, date, routeId])
+  }, [activeRouteId, date])
 
   async function handlePreload(kind: 'previous' | 'template' | 'empty') {
-    if (!routeId) return
+    if (!activeRouteId) return
     setBusy(true)
     setError(null)
     setNotice(null)
     try {
       let created: Role | null = null
       if (kind === 'previous') {
-        created = await copyRoleFromPrevious(userId, routeId, date)
+        created = await copyRoleFromPrevious(userId, activeRouteId, date)
         if (!created) setNotice('No hay ningún rol anterior de esta ruta para copiar.')
       } else if (kind === 'template') {
-        created = await copyRoleFromTemplate(userId, routeId, date)
+        created = await copyRoleFromTemplate(userId, activeRouteId, date)
         if (!created) setNotice('No hay base guardada para esta ruta todavía.')
       } else {
-        created = await createRole(userId, routeId, date)
+        created = await createRole(userId, activeRouteId, date)
       }
       if (created) {
         setNotice(
@@ -214,61 +189,14 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
       {error && <p className="bad">{error}</p>}
       {notice && <p className="good">{notice}</p>}
 
-      {!route && (
-        <>
-          <div className="row">
-            <Field label="Fecha">
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-            </Field>
-          </div>
-          <div className="stack-lg">
-            {routes.map((r) => {
-              const st = routeStatus.get(r.id)
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  className="route-card"
-                  onClick={() => {
-                    setNotice(null)
-                    setError(null)
-                    setRouteId(r.id)
-                  }}
-                >
-                  <span className="route-card-name">{r.name}</span>
-                  <span className="muted">
-                    {statusLoading || !st
-                      ? 'Revisando…'
-                      : st.ready
-                        ? `Rol listo: ${st.count} ${st.count === 1 ? 'unidad' : 'unidades'}`
-                        : 'Sin rol todavía'}
-                  </span>
-                </button>
-              )
-            })}
-            {routes.length === 0 && (
-              <p className="muted">Sin rutas visibles. El dueño las crea en «Rutas».</p>
-            )}
-          </div>
-        </>
-      )}
+      <div className="row">
+        <Field label="Fecha">
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+      </div>
 
-      {route && (
-        <div className="row">
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setNotice(null)
-              setError(null)
-              setRouteId('')
-            }}
-          >
-            ← Rutas
-          </Button>
-          <Field label="Fecha">
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </Field>
-        </div>
+      {routes.length === 0 && (
+        <p className="muted">Sin rutas visibles. El dueño las crea en «Rutas».</p>
       )}
 
       {route && !role && (
@@ -354,6 +282,29 @@ export default function RolesPage({ userId, level }: { userId: string; level: Us
             version={roleVersion}
           />
         </>
+      )}
+
+      {/* Pestañas estilo Excel, debajo del rol del día: un toque cambia de
+          ruta sin pasar por ninguna lista intermedia. Los nombres vienen
+          de las rutas visibles (fetchRoutes), en su orden. */}
+      {routes.length > 0 && (
+        <nav className="route-tabs" aria-label="Rutas">
+          {routes.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              className={`route-tab ${r.id === activeRouteId ? 'route-tab-on' : ''}`}
+              aria-current={r.id === activeRouteId ? 'page' : undefined}
+              onClick={() => {
+                setNotice(null)
+                setError(null)
+                setRouteId(r.id)
+              }}
+            >
+              {r.name}
+            </button>
+          ))}
+        </nav>
       )}
     </div>
   )

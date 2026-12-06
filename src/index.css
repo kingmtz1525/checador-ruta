@@ -173,27 +173,57 @@ button { font: inherit; }
   box-shadow: var(--shadow);
 }
 
-/* Tarjetas grandes de ruta (lista de Roles): toda la tarjeta es el botón. */
-.route-card {
+/* Pestañas de ruta estilo Excel (Roles): debajo del rol del día, fijas
+   abajo de la pantalla para cambiar de ruta con un toque, sin pasar por
+   ninguna lista intermedia. */
+.route-tabs {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
   gap: 0.3rem;
-  width: 100%;
-  text-align: left;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1.1rem 1rem;
-  box-shadow: var(--shadow);
-  cursor: pointer;
-  font: inherit;
-  color: var(--ink);
+  padding: 0.6rem 0 calc(0.6rem + env(safe-area-inset-bottom));
+  margin-top: 0.4rem;
+  overflow-x: auto;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -4px 12px rgb(0 0 0 / 0.05);
 }
-.route-card:active { border-color: var(--accent); }
-.route-card-name { font-size: 1.35rem; font-weight: 700; }
 
-.stack { display: flex; flex-direction: column; gap: 0.6rem; }
+.route-tab {
+  flex: 1 0 auto;
+  min-width: 5.5rem;
+  min-height: 44px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-bottom: 3px solid transparent;
+  border-radius: 10px 10px 0 0;
+  background: #e8ecf1;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.92rem;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.route-tab-on {
+  background: var(--card);
+  color: var(--accent-ink);
+  border-bottom-color: var(--accent);
+}
+
+/* Estado con relleno sólido tipo Excel (chip de color por familia de
+   estado; el tono lo da statusTone en src/lib/statusTone.ts). */
+.chip-status { border: none; }
+.st-red { background: #dc2626; color: #fff; }
+.st-amber { background: #f59e0b; color: #451a03; }
+.st-blue { background: #2563eb; color: #fff; }
+.st-green { background: #16a34a; color: #fff; }
+.st-slate { background: #64748b; color: #fff; }
 .stack-lg { display: flex; flex-direction: column; gap: 0.9rem; }
 .row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; }
@@ -408,11 +438,17 @@ button.chip { font: inherit; cursor: pointer; }
 
 /* Tabla editable del rol (tipo hoja de cálculo): renglones = unidades,
    columnas = TURNO y vueltas (o salidas en Jaltepec). Scroll horizontal
-   en móvil; las dos primeras columnas quedan fijas al desplazar. */
+   en móvil y vertical dentro de la hoja; el encabezado queda fijo arriba
+   y las tres primeras columnas (#, UNIDAD, TURNO) fijas al desplazar. */
 .role-grid-wrap {
-  overflow-x: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: calc(100dvh - 16rem);
   margin: 0 -1rem;
   padding: 0 1rem 0.2rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
 }
 
 .role-grid {
@@ -425,13 +461,28 @@ button.chip { font: inherit; cursor: pointer; }
 .role-grid th,
 .role-grid td {
   border-bottom: 1px solid var(--line);
+  border-right: 1px solid #e9edf2;
   padding: 0.4rem 0.35rem;
   vertical-align: top;
   background: var(--card);
   text-align: left;
 }
 
+.role-grid th:last-child,
+.role-grid td:last-child {
+  border-right: none;
+}
+
+/* Filas alternadas, como en Excel. */
+.role-grid tbody tr:nth-child(even) td {
+  background: #f8fafc;
+}
+
 .role-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #e9edf3;
   font-size: 0.8rem;
   letter-spacing: 0.02em;
   color: var(--muted);
@@ -441,7 +492,16 @@ button.chip { font: inherit; cursor: pointer; }
 
 /* Encabezado de dos filas (como la hoja): arriba el nombre de la vuelta,
    debajo CENTRAL y el destino. La fila de grupos no lleva borde inferior
-   para que las dos filas se lean como un solo bloque. */
+   para que las dos filas se lean como un solo bloque. La primera fila
+   tiene altura fija para que la segunda sepa dónde quedarse pegada. */
+.role-grid thead tr:first-child {
+  height: 2.1rem;
+}
+
+.role-grid thead tr:nth-child(2) th {
+  top: 2.1rem;
+}
+
 .role-grid thead th.rg-group {
   text-align: center;
   color: var(--ink);
@@ -469,8 +529,17 @@ button.chip { font: inherit; cursor: pointer; }
   z-index: 2;
 }
 
+/* Tercera columna fija (TURNO): a 2.3rem (#) + 6.4rem (UNIDAD). */
+.role-grid th.rg-sticky3,
+.role-grid td.rg-sticky3 {
+  position: sticky;
+  left: 8.7rem;
+  z-index: 2;
+}
+
 .role-grid thead th.rg-sticky,
-.role-grid thead th.rg-sticky2 {
+.role-grid thead th.rg-sticky2,
+.role-grid thead th.rg-sticky3 {
   z-index: 4;
 }
 
@@ -482,7 +551,9 @@ button.chip { font: inherit; cursor: pointer; }
   color: var(--muted);
 }
 
-.role-grid .rg-unit { min-width: 6.4rem; }
+/* Ancho fijo en UNIDAD para que el desplazamiento de la tercera columna
+   fija (TURNO, left 8.7rem) sea exacto. */
+.role-grid .rg-unit { width: 6.4rem; min-width: 6.4rem; }
 .role-grid .rg-turno { min-width: 4.9rem; }
 .role-grid .rg-driver { min-width: 7rem; }
 .role-grid .rg-cell { min-width: 4.9rem; }

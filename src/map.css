@@ -1,0 +1,172 @@
+/* Estilos del mapa del Tablero (Leaflet + OpenStreetMap). Vive aparte de
+ * index.css para no tocar el rediseño visual que se hace en paralelo. */
+
+.unit-map {
+  height: 420px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #e8eef2;
+  z-index: 0;
+}
+
+.unit-map .leaflet-container {
+  height: 100%;
+  width: 100%;
+  font: inherit;
+}
+
+/* Marcador de unidad: círculo con su número; el color es su estado del
+ * día (a tiempo / tarde / temprano / sin datos). */
+.um-unit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.4);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.um-unit--a_tiempo {
+  background: #16a34a;
+}
+
+.um-unit--tarde {
+  background: #dc2626;
+}
+
+.um-unit--temprano {
+  background: #2563eb;
+}
+
+.um-unit--sin_datos {
+  background: #64748b;
+}
+
+/* Marcador META: bandera a cuadros sobre un mástil, con el nombre del
+ * punto debajo. */
+.um-flag-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 64px;
+  margin-left: -17px;
+  margin-top: -34px;
+  pointer-events: none;
+}
+
+.um-flag {
+  width: 26px;
+  height: 20px;
+  border: 1px solid #111;
+  background: repeating-conic-gradient(#111 0% 25%, #fff 0% 50%) 0 0 / 8px 8px;
+  box-shadow: 1px 1px 3px rgb(0 0 0 / 0.4);
+}
+
+.um-flag-pole {
+  width: 2px;
+  height: 14px;
+  background: #111;
+  margin-top: -20px;
+  margin-left: -26px;
+}
+
+.um-flag-label {
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.92);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.um-flag-label--approx {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.um-flag-label--approx::after {
+  content: ' (aprox.)';
+  font-weight: 400;
+}
+
+/* Marcador de referencia (CENTRAL / destino): punto discreto con nombre. */
+.um-base-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 90px;
+  margin-left: -45px;
+  margin-top: -8px;
+  pointer-events: none;
+}
+
+.um-base-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #0f766e;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+
+.um-base-label {
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.92);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Leyenda y aviso del mapa, en el Tablero. */
+.map-bar {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.map-legend {
+  display: flex;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.map-legend .dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 0.25rem;
+  vertical-align: baseline;
+}
+
+.map-notice {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  background: var(--card);
+  padding: 0.5rem 0.7rem;
+  font-weight: 600;
+}
+
+.map-notice--late {
+  border-left-color: var(--err);
+}

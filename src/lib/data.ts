@@ -276,6 +276,28 @@ export async function deleteCheckpoint(id: string) {
   if (error) throw err(error)
 }
 
+/** Mueve un punto de checada en el mapa: guarda su lat/lng (lo usa el
+ *  arrastre de metas en el Tablero). */
+export async function updateCheckpointPosition(id: string, lat: number, lng: number) {
+  const { error } = await supabase
+    .from('checador_checkpoints')
+    .update({ lat, lng })
+    .eq('id', id)
+  if (error) throw err(error)
+}
+
+/** Checadas de varias rutas a la vez (para el mapa del Tablero). */
+export async function fetchAllCheckpoints(routeIds: string[]): Promise<Checkpoint[]> {
+  if (routeIds.length === 0) return []
+  const { data, error } = await supabase
+    .from('checador_checkpoints')
+    .select('*')
+    .in('route_id', routeIds)
+    .order('order_index')
+  if (error) throw err(error)
+  return (data ?? []) as Checkpoint[]
+}
+
 // ---------- Tiempos por banda horaria ----------
 
 export async function fetchCheckpointTimes(checkpointId: string): Promise<CheckpointTime[]> {
@@ -1179,6 +1201,24 @@ export async function addPosition(input: {
     recorded_at: input.recordedAt.toISOString(),
   })
   if (error) throw err(error)
+}
+
+/** Última posición registrada de cada unidad dada (para pintar el mapa
+ *  al abrir el Tablero, antes de que llegue la siguiente posición). */
+export async function fetchLatestPositions(unitIds: string[]): Promise<Map<string, Position>> {
+  const out = new Map<string, Position>()
+  if (unitIds.length === 0) return out
+  const { data, error } = await supabase
+    .from('checador_positions')
+    .select('*')
+    .in('unit_id', unitIds)
+    .order('recorded_at', { ascending: false })
+    .limit(500)
+  if (error) throw err(error)
+  for (const p of (data ?? []) as Position[]) {
+    if (!out.has(p.unit_id)) out.set(p.unit_id, p)
+  }
+  return out
 }
 
 /** Revisa una posición contra las checadas esperadas de un renglón
