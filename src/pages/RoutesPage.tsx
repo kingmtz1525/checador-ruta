@@ -29,7 +29,6 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
   const [cpDirection, setCpDirection] = useState<CheckpointDirection>('salida')
   const [cpLat, setCpLat] = useState('')
   const [cpLng, setCpLng] = useState('')
-  const [cpRadius, setCpRadius] = useState('100')
 
   async function loadRoutes() {
     try {
@@ -116,7 +115,6 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
         direction: cpDirection,
         lat: cpLat,
         lng: cpLng,
-        radiusM: Number(cpRadius) || 100,
       })
       setCpName('')
       setCpLat('')
@@ -129,9 +127,9 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
 
   async function handleDeleteCheckpoint(id: string, name: string) {
     if (!selectedId) return
-    if (!window.confirm(`¿Quitar la checada ${name}? Sus tiempos por horario también se borran.`)) return
+    if (!window.confirm(`¿Quitar el punto ${name}? Sus tiempos por banda se borran con él.`)) return
     try {
-      await deleteCheckpoint(id)
+      await deleteCheckpoint(id, name)
       setCheckpoints(await fetchCheckpoints(selectedId))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error de conexión')
@@ -271,12 +269,11 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
                   <span className="chip chip-muted">
                     {c.direction === 'salida' ? 'Salida' : 'Retorno'}
                   </span>
-                  <span className="muted">radio {c.radius_m} m</span>
-                  {c.lat !== null && c.lng !== null && (
-                    <span className="muted">
-                      {c.lat}, {c.lng}
-                    </span>
-                  )}
+                  <span className="muted">
+                    {c.lat !== null && c.lng !== null
+                      ? `${c.lat}, ${c.lng}`
+                      : 'sin ubicación — aparece aproximado en el mapa'}
+                  </span>
                   {isOwner && (
                     <button
                       type="button"
@@ -319,9 +316,6 @@ export default function RoutesPage({ userId, level }: { userId: string; level: U
               </Field>
               <Field label="Longitud (opcional)">
                 <input value={cpLng} onChange={(e) => setCpLng(e.target.value)} inputMode="decimal" placeholder="-98.36" />
-              </Field>
-              <Field label="Radio (m)">
-                <input value={cpRadius} onChange={(e) => setCpRadius(e.target.value)} inputMode="numeric" />
               </Field>
               <Button onClick={handleAddCheckpoint} disabled={!cpName.trim()}>
                 Agregar checada

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   addMinutesToTime,
+  checkpointDeleteBlockReason,
   classifyCheckin,
   combineDateTime,
   daysUntil,
@@ -285,5 +286,17 @@ describe('permitStatus (estatus del permiso por días restantes)', () => {
 
   it('vigente con más de 15 días', () => {
     expect(permitStatus(16)).toBe('vigente')
+  })
+})
+
+describe('checkpointDeleteBlockReason (quitar un punto con historia)', () => {
+  it('sin checadas se puede quitar', () => {
+    expect(checkpointDeleteBlockReason(0, 'BRAVO')).toBeNull()
+  })
+
+  it('con checadas se bloquea y el mensaje dice cuántas', () => {
+    expect(checkpointDeleteBlockReason(1, 'BRAVO')).toContain('1 checada registrada')
+    expect(checkpointDeleteBlockReason(1, 'BRAVO')).toContain('BRAVO')
+    expect(checkpointDeleteBlockReason(3, 'CHURUBUSCO')).toContain('3 checadas registradas')
   })
 })

@@ -182,6 +182,24 @@ export interface Checkpoint {
   created_at: string
 }
 
+/** Motivo por el que NO se puede quitar un punto de checada: ya tiene
+ *  checadas registradas y borrar el punto las borraría en cascada
+ *  (`checador_checkins.checkpoint_id` es ON DELETE CASCADE), así que la
+ *  historia no se borra. Null = se puede quitar: sus tiempos por banda
+ *  (`checkpoint_times`) sí se borran con él, porque son configuración y
+ *  se vuelven a capturar. */
+export function checkpointDeleteBlockReason(
+  checkinCount: number,
+  name: string,
+): string | null {
+  if (checkinCount <= 0) return null
+  return (
+    `No se puede quitar ${name}: ya tiene ${checkinCount} checada` +
+    `${checkinCount === 1 ? '' : 's'} registrada${checkinCount === 1 ? '' : 's'} ` +
+    `y borrar el punto las borraría.`
+  )
+}
+
 /** Tiempo esperado de una checada para una banda horaria: de `band_start`
  *  a `band_end` (hora del día), el paso tarda `expected_minutes` desde la
  *  salida. Los tiempos NO están en la hoja: los captura el checador en la

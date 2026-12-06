@@ -17,6 +17,8 @@ import '../map.css'
 import type { LatLng } from '../lib/gps'
 import type { UnitDayStatus } from '../lib/crossing'
 import { checkpointLine, lineBearingAndLength } from '../lib/crossing'
+import { MAP_LAYERS, loadMapLayer, mapLayerById, saveMapLayer } from '../lib/mapLayers'
+import type { MapLayerId } from '../lib/mapLayers'
 
 export interface MapUnit {
   unitId: string
@@ -59,6 +61,14 @@ interface UnitMapProps {
   onCheckpointDragged: (checkpointId: string, lat: number, lng: number) => void
   /** Al soltar un extremo de la línea: nueva orientación y largo. */
   onCheckpointLineChanged: (checkpointId: string, bearingDeg: number, lineLengthM: number) => void
+  /** Modo "agregar punto": tocar el mapa ubica el punto nuevo. */
+  placing?: boolean
+  onMapClick?: (lat: number, lng: number) => void
+  /** Punto nuevo pendiente de confirmar (se dibuja en el mapa). */
+  pendingPoint?: LatLng | null
+  /** ¿Se pueden quitar puntos desde el mapa? (solo el dueño). */
+  canDelete?: boolean
+  onCheckpointDelete?: (checkpointId: string, name: string) => void
 }
 
 function unitIcon(unit: MapUnit): L.DivIcon {
@@ -91,6 +101,15 @@ function lineEndIcon(): L.DivIcon {
   })
 }
 
+function pendingIcon(): L.DivIcon {
+  return L.divIcon({
+    className: '',
+    html: '<div class="um-pending">Nuevo punto</div>',
+    iconSize: [110, 26],
+    iconAnchor: [55, 13],
+  })
+}
+
 function baseIcon(base: MapBase): L.DivIcon {
   return L.divIcon({
     className: '',
@@ -115,6 +134,19 @@ function lineLatLngs(cp: MapCheckpoint): [L.LatLng, L.LatLng] | null {
   ]
 }
 
+/** Contenido del popup de una meta: nombre y, si se puede borrar, el
+ *  botón para quitarla. Se crea nuevo en cada apertura (sin innerHTML
+ *  con datos del usuario). */
+function deletePopupContent(name: string): HTMLElement {
+  const wrap = L.DomUtil.create('div', 'um-popup')
+  const title = L.DomUtil.create('b', 'um-popup-title', wrap)
+  title.textContent = name
+  const btn = L.DomUtil.create('button', 'um-popup-delete', wrap) as HTMLButtonElement
+  btn.type = 'button'
+  btn.textContent = 'Quitar punto'
+  return wrap
+}
+
 export default function UnitMap({
   units,
   checkpoints,
@@ -123,19 +155,32 @@ export default function UnitMap({
   canDrag,
   onCheckpointDragged,
   onCheckpointLineChanged,
+  placing = false,
+  onMapClick,
+  pendingPoint = null,
+  canDelete = false,
+  onCheckpointDelete,
 }: UnitMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
+  const tileLayerRef = useRef<L.TileLayer | null>(null)
   const unitMarkers = useRef(new Map<string, L.Marker>())
   const checkpointMarkers = useRef(new Map<string, L.Marker>())
   const checkpointLines = useRef(new Map<string, L.Polyline>())
   const checkpointEnds = useRef(new Map<string, L.Marker[]>())
   const baseMarkers = useRef(new Map<string, L.Marker>())
+  const pendingMarker = useRef<L.Marker | null>(null)
   const [map, setMap] = useState<L.Map | null>(null)
+  // Capa del mapa: satélite por defecto (se recuerda en localStorage).
+  const [layerId, setLayerId] = useState<MapLayerId>(() => loadMapLayer())
   const dragCallback = useRef(onCheckpointDragged)
   const lineCallback = useRef(onCheckpointLineChanged)
   const canDragRef = useRef(canDrag)
   const checkpointsRef = useRef(checkpoints)
+  const placingRef = useRef(placing)
+  const mapClickCallback = useRef(onMapClick)
+  const deleteCallback = useRef(onCheckpointDelete)
+  const canDeleteRef = useRef(canDelete)
 
   // Las metas se crean una vez; los callbacks, el permiso de arrastre y
   // los datos de la línea pueden cambiar sin recrear los marcadores.
@@ -144,23 +189,29 @@ export default function UnitMap({
     lineCallback.current = onCheckpointLineChanged
     canDragRef.current = canDrag
     checkpointsRef.current = checkpoints
+    placingRef.current = placing
+    mapClickCallback.current = onMapClick
+    deleteCallback.current = onCheckpointDelete
+    canDeleteRef.current = canDelete
   })
 
   // Crear el mapa una sola vez; en StrictMode el desmontaje lo destruye.
+  // La capa base la pone el efecto de capas (satélite por defecto).
   useEffect(() => {
     const el = containerRef.current
     if (!el || mapRef.current) return
     const m = L.map(el, { zoomControl: true })
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(m)
     const bounds = L.latLngBounds([
       [center.lat, center.lng],
       ...bases.map((b) => [b.lat, b.lng] as [number, number]),
       ...checkpoints.map((c) => [c.lat, c.lng] as [number, number]),
     ])
     m.fitBounds(bounds.pad(0.15))
+    // Modo "agregar punto": tocar el mapa ubica el punto nuevo.
+    m.on('click', (e: L.LeafletMouseEvent) => {
+      if (!placingRef.current) return
+      mapClickCallback.current?.(e.latlng.lat, e.latlng.lng)
+    })
     mapRef.current = m
     setMap(m)
     // El contenedor puede medir 0 al montar: recalcular tamaño.
@@ -184,6 +235,42 @@ export default function UnitMap({
     // Solo al montar: el centro y los puntos iniciales fijan el encuadre.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Capa base del mapa (satélite, calles o claro): se cambia sin
+  // recrear el mapa y se recuerda en localStorage.
+  useEffect(() => {
+    if (!map) return
+    const old = tileLayerRef.current
+    if (old) old.remove()
+    const def = mapLayerById(layerId)
+    const layer = L.tileLayer(def.url, {
+      maxZoom: def.maxZoom,
+      attribution: def.attribution,
+    })
+    layer.addTo(map)
+    tileLayerRef.current = layer
+    saveMapLayer(layerId)
+  }, [map, layerId])
+
+  // Marcador del punto nuevo pendiente de confirmar.
+  useEffect(() => {
+    if (!map) return
+    if (pendingPoint) {
+      if (pendingMarker.current) {
+        pendingMarker.current.setLatLng([pendingPoint.lat, pendingPoint.lng])
+      } else {
+        const m = L.marker([pendingPoint.lat, pendingPoint.lng], {
+          icon: pendingIcon(),
+          interactive: false,
+        })
+        m.addTo(map)
+        pendingMarker.current = m
+      }
+    } else if (pendingMarker.current) {
+      pendingMarker.current.remove()
+      pendingMarker.current = null
+    }
+  }, [map, pendingPoint])
 
   // Sincronizar marcadores de unidades (se mueven con el GPS).
   useEffect(() => {
@@ -218,12 +305,21 @@ export default function UnitMap({
     for (const cp of checkpoints) {
       seen.add(cp.id)
       const ends = lineLatLngs(cp)
-      // La línea.
+      // La línea (punteada cuando la posición es aproximada: falta
+      // ubicarla en su lugar real).
       const poly = checkpointLines.current.get(cp.id)
       if (poly) {
-        if (ends) poly.setLatLngs(ends)
+        if (ends) {
+          poly.setLatLngs(ends)
+          poly.setStyle({ dashArray: cp.approximate ? '7 7' : undefined })
+        }
       } else if (ends) {
-        const p = L.polyline(ends, { color: '#b45309', weight: 4, opacity: 0.9 }).addTo(map)
+        const p = L.polyline(ends, {
+          color: '#b45309',
+          weight: 4,
+          opacity: 0.9,
+          dashArray: cp.approximate ? '7 7' : undefined,
+        }).addTo(map)
         checkpointLines.current.set(cp.id, p)
       }
       // Los extremos.
@@ -292,6 +388,8 @@ export default function UnitMap({
           if (canDragRef.current) existing.dragging.enable()
           else existing.dragging.disable()
         }
+        existing.unbindPopup()
+        if (canDeleteRef.current) existing.bindPopup(() => deletePopupContent(cp.name))
       } else {
         const marker = L.marker([cp.lat, cp.lng], {
           icon: checkpointIcon(cp),
@@ -325,6 +423,21 @@ export default function UnitMap({
           const lng = Number(ll.lng.toFixed(6))
           dragCallback.current(cp.id, lat, lng)
         })
+        // Popup con el botón para quitar el punto (solo el dueño).
+        if (canDeleteRef.current) {
+          marker.bindPopup(() => deletePopupContent(cp.name))
+          marker.on('popupopen', (e) => {
+            const btn = e.popup
+              .getElement()
+              ?.querySelector<HTMLButtonElement>('.um-popup-delete')
+            if (btn) {
+              btn.onclick = () => {
+                deleteCallback.current?.(cp.id, cp.name)
+                map.closePopup()
+              }
+            }
+          })
+        }
         marker.addTo(map)
         checkpointMarkers.current.set(cp.id, marker)
       }
@@ -339,7 +452,7 @@ export default function UnitMap({
         checkpointEnds.current.delete(id)
       }
     }
-  }, [map, checkpoints, canDrag])
+  }, [map, checkpoints, canDrag, canDelete])
 
   // Sincronizar bases de referencia (CENTRAL / destino).
   useEffect(() => {
@@ -367,5 +480,25 @@ export default function UnitMap({
     }
   }, [map, bases])
 
-  return <div ref={containerRef} className="unit-map" aria-label="Mapa de unidades en vivo" />
+  return (
+    <div className={`unit-map-wrap${placing ? ' unit-map-wrap--placing' : ''}`}>
+      <div ref={containerRef} className="unit-map" aria-label="Mapa de unidades en vivo" />
+      <div className="um-layers" role="group" aria-label="Capa del mapa">
+        {MAP_LAYERS.map((l) => (
+          <button
+            key={l.id}
+            type="button"
+            className={`um-layer-btn${l.id === layerId ? ' um-layer-btn--on' : ''}`}
+            onClick={() => setLayerId(l.id)}
+            aria-pressed={l.id === layerId}
+          >
+            {l.label}
+          </button>
+        ))}
+      </div>
+      {placing && (
+        <div className="um-place-hint">Toca el mapa para ubicar el punto nuevo</div>
+      )}
+    </div>
+  )
 }

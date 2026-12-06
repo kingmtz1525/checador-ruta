@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Button, Field } from '../ui/ui'
 import UnitMap from '../components/UnitMap'
 import type { MapBase, MapCheckpoint, MapUnit } from '../components/UnitMap'
 import {
+  addCheckpoint,
   addPosition,
+  deleteCheckpoint,
   fetchAllCheckpointTimes,
   fetchAllCheckpoints,
   fetchCheckins,
@@ -18,7 +21,7 @@ import {
   updateCheckpointPosition,
 } from '../lib/data'
 import { daysUntil, deltaLabel, expectedCheckinsForItem, specialLabel, timeLabel, todayLocal } from '../lib/checador'
-import type { Checkin, Checkpoint, CheckpointTime, Permit, Role, RoleItem, RoleRound, Unit } from '../lib/checador'
+import type { Checkin, Checkpoint, CheckpointDirection, CheckpointTime, Permit, Role, RoleItem, RoleRound, Route, Unit, UserLevel } from '../lib/checador'
 import {
   APPROX_CENTRAL,
   HttpPollingProvider,
@@ -28,7 +31,8 @@ import {
   resolveCheckpointCoord,
 } from '../lib/gps'
 import type { LatLng, PositionProvider, SimulatedUnitConfig, UnitPosition } from '../lib/gps'
-import { CrossingDedup, crossingKey, findPendingCrossing, formatCrossingNotice, unitDayStatus } from '../lib/crossing'
+import { CrossingDedup, DEFAULT_LINE_BEARING_DEG, DEFAULT_LINE_LENGTH_M, crossingKey, findPendingCrossing, formatCrossingNotice, unitDayStatus } from '../lib/crossing'
+import { toMapCheckpoint } from '../lib/mapCheckpoints'
 
 /** URL del endpoint de posiciones en vivo (ver el formato en
  *  `src/lib/gps.ts`). Sin ella, el GPS real no se puede activar. */
@@ -87,9 +91,11 @@ function buildSimConfigs(tracked: TrackedUnit[]): SimulatedUnitConfig[] {
   })
 }
 
-export default function Home({ userId }: { userId: string }) {
+export default function Home({ userId, level }: { userId: string; level: UserLevel }) {
+  const isOwner = level === 'dueno'
   const [roles, setRoles] = useState<Role[]>([])
   const [routeNames, setRouteNames] = useState<Map<string, string>>(new Map())
+  const [allRoutes, setAllRoutes] = useState<Route[]>([])
   const [units, setUnits] = useState<Unit[]>([])
   const [workingCount, setWorkingCount] = useState(0)
   const [itemUnit, setItemUnit] = useState<Map<string, string>>(new Map())
@@ -107,6 +113,13 @@ export default function Home({ userId }: { userId: string }) {
   const [simOn, setSimOn] = useState(false)
   const [liveOn, setLiveOn] = useState(false)
   const [mapError, setMapError] = useState<string | null>(null)
+  // Agregar punto desde el mapa (solo el dueño): se toca el mapa para
+  // ubicarlo y luego se confirma con nombre, ruta y sentido.
+  const [placing, setPlacing] = useState(false)
+  const [pendingPoint, setPendingPoint] = useState<LatLng | null>(null)
+  const [newCpName, setNewCpName] = useState('')
+  const [newCpRouteId, setNewCpRouteId] = useState('')
+  const [newCpDirection, setNewCpDirection] = useState<CheckpointDirection>('salida')
   // Datos vivos que el callback de posiciones necesita sin recrear el
   // proveedor en cada cambio (las metas se pueden arrastrar en caliente).
   const liveDataRef = useRef({ tracked: [] as TrackedUnit[], dedup: new CrossingDedup() })
@@ -133,9 +146,13 @@ export default function Home({ userId }: { userId: string }) {
         const names = new Map(routes.map((x) => [x.id, x.name]))
         setRoles(r)
         setRouteNames(names)
+        setAllRoutes(routes)
         setUnits(u)
         const unitById = new Map(u.map((x) => [x.id, x.unit_number]))
-        const allCps = await fetchAllCheckpoints(r.map((x) => x.route_id))
+        // El mapa muestra los puntos de TODAS las rutas, no solo las
+        // que tienen rol hoy: si no, un punto como CHURUBUSCO (Pedregal)
+        // no se ve cuando esa ruta aún no tiene rol armado.
+        const allCps = await fetchAllCheckpoints(routes.map((x) => x.id))
         if (!alive) return
         setCheckpointsState(allCps)
         const cpsByRoute = new Map<string, Checkpoint[]>()
@@ -318,11 +335,81 @@ export default function Home({ userId }: { userId: string }) {
     // Solo importan los interruptores: los datos vivos van por ref.
   }, [simOn, liveOn])
 
+  /** Vuelve a cargar los puntos de todas las rutas (tras agregar o
+   *  quitar uno). */
+  async function reloadCheckpoints() {
+    const allCps = await fetchAllCheckpoints(allRoutes.map((x) => x.id))
+    setCheckpointsState(allCps)
+  }
+
+  async function handleCreateCheckpoint() {
+    if (!pendingPoint || !newCpName.trim() || !newCpRouteId) return
+    try {
+      const created = await addCheckpoint({
+        routeId: newCpRouteId,
+        name: newCpName,
+        orderIndex: checkpointsState.filter((c) => c.route_id === newCpRouteId).length,
+        direction: newCpDirection,
+        lat: String(pendingPoint.lat),
+        lng: String(pendingPoint.lng),
+        bearingDeg: DEFAULT_LINE_BEARING_DEG,
+        lineLengthM: DEFAULT_LINE_LENGTH_M,
+      })
+      await reloadCheckpoints()
+      setPlacing(false)
+      setPendingPoint(null)
+      setNewCpName('')
+      setMapError(null)
+      setNotices((prev) =>
+        [
+          {
+            id: `add-${created.id}`,
+            text: `Punto ${created.name} creado — ya se ve en el mapa.`,
+            at: new Date(),
+            late: false,
+          },
+          ...prev,
+        ].slice(0, 20),
+      )
+    } catch (e) {
+      setMapError(e instanceof Error ? e.message : 'No se pudo crear el punto')
+    }
+  }
+
+  async function handleDeleteCheckpoint(checkpointId: string, name: string) {
+    if (
+      !window.confirm(
+        `¿Quitar el punto ${name}? Sus tiempos por banda se borran con él.`,
+      )
+    )
+      return
+    try {
+      await deleteCheckpoint(checkpointId, name)
+      await reloadCheckpoints()
+      setMapError(null)
+      setNotices((prev) =>
+        [
+          {
+            id: `del-${checkpointId}-${Date.now()}`,
+            text: `Punto ${name} quitado.`,
+            at: new Date(),
+            late: false,
+          },
+          ...prev,
+        ].slice(0, 20),
+      )
+    } catch (e) {
+      setMapError(e instanceof Error ? e.message : 'No se pudo quitar el punto')
+    }
+  }
+
   async function handleCheckpointDragged(checkpointId: string, lat: number, lng: number) {
     const name =
+      checkpointsState.find((c) => c.id === checkpointId)?.name ??
       liveDataRef.current.tracked
         .flatMap((t) => t.checkpoints)
-        .find((c) => c.id === checkpointId)?.name ?? 'checada'
+        .find((c) => c.id === checkpointId)?.name ??
+      'checada'
     try {
       await updateCheckpointPosition(checkpointId, lat, lng)
       setCheckpointsState((prev) =>
@@ -359,9 +446,11 @@ export default function Home({ userId }: { userId: string }) {
     lineLengthM: number,
   ) {
     const name =
+      checkpointsState.find((c) => c.id === checkpointId)?.name ??
       liveDataRef.current.tracked
         .flatMap((t) => t.checkpoints)
-        .find((c) => c.id === checkpointId)?.name ?? 'checada'
+        .find((c) => c.id === checkpointId)?.name ??
+      'checada'
     try {
       await updateCheckpointLine(checkpointId, bearingDeg, lineLengthM)
       setCheckpointsState((prev) =>
@@ -428,20 +517,8 @@ export default function Home({ userId }: { userId: string }) {
   const mapCheckpoints: MapCheckpoint[] = useMemo(
     () =>
       checkpointsState.flatMap((c) => {
-        const res = resolveCheckpointCoord(c.name, c.lat, c.lng)
-        return res
-          ? [
-              {
-                id: c.id,
-                name: c.name,
-                lat: res.lat,
-                lng: res.lng,
-                bearingDeg: c.bearing_deg ?? null,
-                lineLengthM: c.line_length_m ?? null,
-                approximate: res.approximate,
-              },
-            ]
-          : []
+        const m = toMapCheckpoint(c)
+        return m ? [m] : []
       }),
     [checkpointsState],
   )
@@ -521,6 +598,20 @@ export default function Home({ userId }: { userId: string }) {
             ) : (
               <span className="muted">Sin API de GPS configurada (VITE_GPS_API_URL)</span>
             )}
+            {isOwner && (
+              <button
+                className="btn btn-ghost"
+                type="button"
+                onClick={() => {
+                  setPlacing((v) => !v)
+                  setPendingPoint(null)
+                  if (allRoutes.length > 0) setNewCpRouteId(allRoutes[0].id)
+                }}
+                aria-pressed={placing}
+              >
+                ＋ Agregar punto
+              </button>
+            )}
           </div>
         </div>
         {mapError && <p className="bad">{mapError}</p>}
@@ -539,7 +630,83 @@ export default function Home({ userId }: { userId: string }) {
           onCheckpointLineChanged={(id, bearingDeg, lineLengthM) =>
             void handleCheckpointLineChanged(id, bearingDeg, lineLengthM)
           }
+          placing={placing}
+          onMapClick={(lat, lng) => setPendingPoint({ lat, lng })}
+          pendingPoint={pendingPoint}
+          canDelete={isOwner}
+          onCheckpointDelete={(id, name) => void handleDeleteCheckpoint(id, name)}
         />
+        {placing && (
+          <div className="card">
+            <h3 className="section-title">Punto nuevo</h3>
+            {pendingPoint ? (
+              <>
+                <p className="muted">
+                  Ubicación: {pendingPoint.lat.toFixed(5)}, {pendingPoint.lng.toFixed(5)} · la
+                  línea nace de lado a lado (40° × 30 m) y luego la ajustas arrastrándola.
+                </p>
+                <div className="row">
+                  <Field label="Nombre del punto">
+                    <input
+                      value={newCpName}
+                      onChange={(e) => setNewCpName(e.target.value)}
+                      placeholder="CHURUBUSCO"
+                    />
+                  </Field>
+                  <Field label="Ruta">
+                    <select
+                      value={newCpRouteId}
+                      onChange={(e) => setNewCpRouteId(e.target.value)}
+                    >
+                      {allRoutes.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Sentido">
+                    <div className="row">
+                      <button
+                        type="button"
+                        className={`chip ${newCpDirection === 'salida' ? 'chip-ok' : 'chip-muted'}`}
+                        onClick={() => setNewCpDirection('salida')}
+                      >
+                        Salida (desde Central)
+                      </button>
+                      <button
+                        type="button"
+                        className={`chip ${newCpDirection === 'retorno' ? 'chip-ok' : 'chip-muted'}`}
+                        onClick={() => setNewCpDirection('retorno')}
+                      >
+                        Retorno (desde el destino)
+                      </button>
+                    </div>
+                  </Field>
+                  <Button
+                    onClick={() => void handleCreateCheckpoint()}
+                    disabled={!newCpName.trim() || !newCpRouteId}
+                  >
+                    Crear punto
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setPlacing(false)
+                      setPendingPoint(null)
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="muted">
+                Toca el mapa en el lugar del punto nuevo (sobre la carretera, donde cruzan las
+                unidades).
+              </p>
+            )}
+          </div>
+        )}
         <div className="map-bar">
           <div className="map-legend">
             <span>
@@ -561,6 +728,8 @@ export default function Home({ userId }: { userId: string }) {
               Meta: línea de lado a lado — arrastra el centro para moverla, los extremos para
               girarla o alargarla
             </span>
+            <span>Mapa: satélite por defecto; cambia la capa arriba a la derecha.</span>
+            {isOwner && <span>Toca una meta para quitarla.</span>}
           </div>
         </div>
         {hasApprox && (

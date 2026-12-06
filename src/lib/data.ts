@@ -16,6 +16,7 @@
 // guardada por ruta, y se edita. Jaltepec es lista de salidas.
 import { supabase } from './supabase'
 import {
+  checkpointDeleteBlockReason,
   classifyCheckin,
   deltaMinutes,
   deriveRounds,
@@ -250,6 +251,13 @@ export async function fetchCheckpoints(routeId: string): Promise<Checkpoint[]> {
   return (data ?? []) as Checkpoint[]
 }
 
+/** Agrega un punto de checada a una ruta. El punto nace con su línea ya
+ *  definida (coordenadas + orientación + largo): si se crea tocando el
+ *  mapa, esos valores vienen del lugar tocado; si se crea por formulario
+ *  sin coordenadas, quedan en NULL y el mapa lo dibuja en su posición
+ *  aproximada. El radio ya no se usa (el cruce es por línea) y no se
+ *  pide: la columna conserva su valor por defecto. Devuelve el punto
+ *  creado. */
 export async function addCheckpoint(input: {
   routeId: string
   name: string
@@ -257,21 +265,46 @@ export async function addCheckpoint(input: {
   direction: CheckpointDirection
   lat: string
   lng: string
-  radiusM: number
-}) {
-  const { error } = await supabase.from('checador_checkpoints').insert({
-    route_id: input.routeId,
-    name: clean(input.name),
-    order_index: input.orderIndex,
-    direction: input.direction,
-    lat: numOrNull(input.lat),
-    lng: numOrNull(input.lng),
-    radius_m: input.radiusM,
-  })
+  bearingDeg?: number | null
+  lineLengthM?: number | null
+}): Promise<Checkpoint> {
+  const { data, error } = await supabase
+    .from('checador_checkpoints')
+    .insert({
+      route_id: input.routeId,
+      name: clean(input.name),
+      order_index: input.orderIndex,
+      direction: input.direction,
+      lat: numOrNull(input.lat),
+      lng: numOrNull(input.lng),
+      bearing_deg: input.bearingDeg ?? null,
+      line_length_m: input.lineLengthM ?? null,
+    })
+    .select()
+    .single()
   if (error) throw err(error)
+  return data as Checkpoint
 }
 
-export async function deleteCheckpoint(id: string) {
+/** Cuántas checadas registradas tiene un punto (para decidir si se puede
+ *  quitar sin borrar historia). */
+export async function countCheckpointCheckins(id: string): Promise<number> {
+  const { count, error } = await supabase
+    .from('checador_checkins')
+    .select('id', { count: 'exact', head: true })
+    .eq('checkpoint_id', id)
+  if (error) throw err(error)
+  return count ?? 0
+}
+
+/** Quita un punto de checada. Sus tiempos por banda se borran con él
+ *  (son configuración y se vuelven a capturar), pero si ya tiene
+ *  checadas registradas NO se quita: borrarlo las borraría en cascada y
+ *  la historia no se borra. */
+export async function deleteCheckpoint(id: string, name = 'el punto') {
+  const checkins = await countCheckpointCheckins(id)
+  const blocked = checkpointDeleteBlockReason(checkins, name)
+  if (blocked) throw new Error(blocked)
   const { error } = await supabase.from('checador_checkpoints').delete().eq('id', id)
   if (error) throw err(error)
 }
@@ -439,7 +472,6 @@ export async function seedDefaultRoutes(userId: string): Promise<void> {
         direction: tramo.direction,
         lat: '',
         lng: '',
-        radiusM: 100,
       })
     }
   }

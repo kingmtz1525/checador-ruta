@@ -1,6 +1,10 @@
 /* Estilos del mapa del Tablero (Leaflet + OpenStreetMap). Vive aparte de
  * index.css para no tocar el rediseño visual que se hace en paralelo. */
 
+.unit-map-wrap {
+  position: relative;
+}
+
 .unit-map {
   height: 420px;
   width: 100%;
@@ -9,6 +13,94 @@
   overflow: hidden;
   background: #e8eef2;
   z-index: 0;
+}
+
+.unit-map-wrap--placing .unit-map .leaflet-container {
+  cursor: crosshair;
+}
+
+/* Selector de capa (satélite / calles / claro), arriba a la derecha. */
+.um-layers {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 500;
+  display: flex;
+  gap: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.25);
+}
+
+.um-layer-btn {
+  border: 0;
+  background: rgb(255 255 255 / 0.92);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0.45rem 0.6rem;
+  cursor: pointer;
+}
+
+.um-layer-btn--on {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Aviso del modo "agregar punto", abajo en el centro del mapa. */
+.um-place-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 500;
+  padding: 0.4rem 0.7rem;
+  border-radius: 8px;
+  background: rgb(15 23 42 / 0.88);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Marcador del punto nuevo pendiente de confirmar. */
+.um-pending {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.4);
+}
+
+/* Popup de una meta: nombre y botón para quitar el punto. */
+.um-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  align-items: flex-start;
+  min-width: 110px;
+}
+
+.um-popup-title {
+  font-size: 14px;
+}
+
+.um-popup-delete {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--err);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
 }
 
 .unit-map .leaflet-container {

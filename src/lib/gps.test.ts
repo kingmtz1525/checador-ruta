@@ -8,6 +8,7 @@ import {
   SimulatedProvider,
   approxCheckpointCoord,
   parseGpsPayload,
+  resolveCheckpointCoord,
 } from './gps'
 
 const PATH = [APPROX_CENTRAL, APPROX_CHECKPOINT_COORDS.BRAVO, APPROX_CUAUTEPEC]
@@ -161,5 +162,24 @@ describe('HttpPollingProvider', () => {
     provider.subscribe(cb)
     await expect(provider.pollOnce()).resolves.toBeUndefined()
     expect(cb).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolveCheckpointCoord (punto sin coordenadas → aproximado)', () => {
+  it('CHURUBUSCO sin coordenadas resuelve a su aproximada y se marca', () => {
+    const res = resolveCheckpointCoord('CHURUBUSCO', null, null)
+    expect(res).not.toBeNull()
+    expect(res?.lat).toBeCloseTo(20.06408, 5)
+    expect(res?.lng).toBeCloseTo(-98.34773, 5)
+    expect(res?.approximate).toBe(true)
+  })
+
+  it('con coordenadas guardadas no es aproximada', () => {
+    const res = resolveCheckpointCoord('BRAVO', 20.07076, -98.35621)
+    expect(res).toEqual({ lat: 20.07076, lng: -98.35621, approximate: false })
+  })
+
+  it('sin coordenadas ni aproximación por nombre es null', () => {
+    expect(resolveCheckpointCoord('PUNTO NUEVO', null, null)).toBeNull()
   })
 })

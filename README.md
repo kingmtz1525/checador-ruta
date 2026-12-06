@@ -70,13 +70,24 @@ Las posiciones las reporta el celular del chofer desde la app.
 
 ## Mapa en vivo (Tablero)
 
-- **Mapa**: Leaflet + OpenStreetMap (gratis, sin llave) en el Tablero. Las
-  unidades del rol del día son marcadores con su número; el color es su
-  estado del día (verde a tiempo, rojo tarde, azul temprano, gris sin
-  checadas). Los puntos de checada son METAS con bandera a cuadros y su
-  radio; CENTRAL y los destinos salen como referencia.
+- **Mapa**: Leaflet (gratis, sin llave) en el Tablero. Capas: **Satélite**
+  (Esri World Imagery, por defecto), **Calles** (OpenStreetMap) y **Claro**
+  (CartoDB Positron); el botón de capa está arriba a la derecha del mapa y
+  la elección se recuerda en el teléfono. Las unidades del rol del día son
+  marcadores con su número; el color es su estado del día (verde a tiempo,
+  rojo tarde, azul temprano, gris sin checadas). Los puntos de checada son
+  METAS con bandera a cuadros y su LÍNEA de lado a lado de la carretera;
+  CENTRAL y los destinos salen como referencia.
 - **Metas arrastrables**: al soltar una meta, su lat/lng queda guardada en
-  el checkpoint (`updateCheckpointPosition` en `src/lib/data.ts`).
+  el checkpoint (`updateCheckpointPosition` en `src/lib/data.ts`). Los puntos
+  sin coordenadas se dibujan en su posición aproximada (línea punteada y
+  etiqueta «aprox.»); al arrastrarlos se guardan las coordenadas reales.
+- **Agregar o quitar puntos (solo el dueño)**: en el Tablero, «＋ Agregar
+  punto» y se toca el mapa para ubicarlo (nombre, ruta y sentido; la línea
+  nace con los valores por defecto); para quitarlo, se toca la meta en el
+  mapa o se usa «Quitar» en «Rutas y checadas». Quitar un punto borra sus
+  tiempos por banda, pero NO se puede quitar si ya tiene checadas
+  registradas (la historia no se borra).
 - **Coordenadas aproximadas**: CENTRAL (Tulancingo) 20.08189, -98.37034 y
   Cuautepec 20.03737, -98.31381 son los puntos que dio Cesar; BRAVO,
   PARAÍSO y CHURUBUSCO se interpolan sobre ese corredor (25 %, 60 % y 40
