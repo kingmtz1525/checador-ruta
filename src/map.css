@@ -171,35 +171,28 @@
   cursor: grabbing;
 }
 
-/* Marcador META: bandera a cuadros sobre un mástil, con el nombre del
- * punto debajo. */
-.um-flag-wrap {
+/* Punto de checada: un punto sobre la línea, con el nombre del punto
+ * debajo. */
+.um-cp-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 64px;
-  margin-left: -17px;
-  margin-top: -34px;
+  width: 90px;
+  margin-left: -45px;
+  margin-top: -7px;
   pointer-events: none;
 }
 
-.um-flag {
-  width: 26px;
-  height: 20px;
-  border: 1px solid #111;
-  background: repeating-conic-gradient(#111 0% 25%, #fff 0% 50%) 0 0 / 8px 8px;
-  box-shadow: 1px 1px 3px rgb(0 0 0 / 0.4);
+.um-cp-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #b45309;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
 }
 
-.um-flag-pole {
-  width: 2px;
-  height: 14px;
-  background: #111;
-  margin-top: -20px;
-  margin-left: -26px;
-}
-
-.um-flag-label {
+.um-cp-label {
   margin-top: 2px;
   padding: 1px 5px;
   border-radius: 4px;
@@ -211,12 +204,12 @@
   white-space: nowrap;
 }
 
-.um-flag-label--approx {
+.um-cp-label--approx {
   border-style: dashed;
   color: var(--muted);
 }
 
-.um-flag-label--approx::after {
+.um-cp-label--approx::after {
   content: ' (aprox.)';
   font-weight: 400;
 }
@@ -238,7 +231,7 @@
 }
 
 /* Marcador de una base (CENTRAL / destino): un cuadro azul con
- *  nombre, distinto de las metas (banderas) y de las unidades
+ *  nombre, distinto de los puntos de checada y de las unidades
  *  (círculos). La aproximada lleva el cuadro punteado. */
 .um-base-wrap {
   display: flex;
@@ -274,6 +267,74 @@
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+/* Diálogo de edición de una base, flotando abajo en el mapa: no tapa
+ *  el mapa para poder arrastrar la base mientras está abierto. */
+.um-base-dialog {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: center;
+  max-width: calc(100% - 20px);
+  padding: 0.6rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgb(255 255 255 / 0.97);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);
+  font-size: 13px;
+  text-align: center;
+}
+
+.um-base-dialog-row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* Mapa completo: overlay fijo a toda la pantalla. El mapa llena el
+ * espacio que queda bajo la cabecera. */
+.map-full-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.map-full-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+
+.map-full-head h2 {
+  margin: 0;
+}
+
+.map-full-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0.6rem;
+}
+
+.map-full-body .unit-map-wrap {
+  height: 100%;
+}
+
+.map-full-body .unit-map {
+  height: 100%;
 }
 
 /* Leyenda y aviso del mapa, en el Tablero. */

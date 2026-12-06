@@ -42,6 +42,16 @@ import type { LatLng, PositionProvider, SimulatedUnitConfig, UnitPosition } from
 import { CrossingDedup, DEFAULT_LINE_BEARING_DEG, DEFAULT_LINE_LENGTH_M, crossingKey, findPendingCrossing, formatCrossingNotice, unitDayStatus } from '../lib/crossing'
 import { findBaseExit, findPendingDepartureForExit, formatDepartureNotice, toRoundDepartures } from '../lib/departures'
 import { groupBasesByName, routeBaseCoords } from '../lib/mapBases'
+import {
+  IDLE_BASE_EDIT,
+  applyDraftToBases,
+  baseEditSavePayload,
+  cancelBaseEdit,
+  selectBase,
+  startBaseEditing,
+  updateBaseDraft,
+} from '../lib/baseEdit'
+import type { BaseEditState } from '../lib/baseEdit'
 import { buildSimPath } from '../lib/routePaths'
 import { TEST_UNIT_ID, TEST_UNIT_NUMBER, createTestRun, testUnitCrossing, testUnitLegEvent } from '../lib/testUnit'
 import type { TestRun } from '../lib/testUnit'
@@ -143,6 +153,9 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   const [newBaseName, setNewBaseName] = useState('')
   const [newBaseRouteId, setNewBaseRouteId] = useState('')
   const [newBaseSide, setNewBaseSide] = useState<BaseSide>('central')
+  /** Mapa completo (pantalla especial) y edición de bases. */
+  const [fullMapOpen, setFullMapOpen] = useState(false)
+  const [baseEdit, setBaseEdit] = useState<BaseEditState>(IDLE_BASE_EDIT)
   // Datos vivos que el callback de posiciones necesita sin recrear el
   // proveedor en cada cambio (las metas se pueden arrastrar en caliente).
   const liveDataRef = useRef({ tracked: [] as TrackedUnit[], dedup: new CrossingDedup() })
@@ -201,6 +214,23 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   useEffect(() => {
     if (!mapRouteId && allRoutes.length > 0) setMapRouteId(allRoutes[0].id)
   }, [allRoutes, mapRouteId])
+
+  // Escape cierra el mapa completo.
+  useEffect(() => {
+    if (!fullMapOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullMapOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [fullMapOpen])
+
+  // Al entrar en un modo de agregar (punto / base / recorrido) se
+  // cierra el diálogo de edición de bases, para que no se encime con
+  // el aviso del modo.
+  useEffect(() => {
+    if (placing || placingBase || markingPath) setBaseEdit(IDLE_BASE_EDIT)
+  }, [placing, placingBase, markingPath])
 
   useEffect(() => {
     let alive = true
@@ -690,16 +720,20 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     }
   }
 
-  /** Al soltar una base en el mapa (solo el dueño): se actualizan
-   *  TODAS las filas con ese nombre — las bases con el mismo nombre
-   *  son el mismo lugar (CENTRAL es una sola aunque cada ruta tenga su
-   *  fila). */
-  async function handleBaseDragged(name: string, lat: number, lng: number) {
+  /** Guardar la posición arrastrada de una base (solo el dueño, desde
+   *  el diálogo del mapa): se actualizan TODAS las filas con ese
+   *  nombre — las bases con el mismo nombre son el mismo lugar
+   *  (CENTRAL es una sola aunque cada ruta tenga su fila). Devuelve
+   *  false si no se pudo guardar (el diálogo se queda abierto). */
+  async function handleBaseDragged(name: string, lat: number, lng: number): Promise<boolean> {
     const group = groupBasesByName(basesState).find(
       (g) => g.name.trim().toUpperCase() === name.trim().toUpperCase(),
     )
     const ids = group?.baseIds ?? basesState.filter((b) => b.name === name).map((b) => b.id)
-    if (ids.length === 0) return
+    if (ids.length === 0) {
+      setMapError('Esa base aún no está guardada: créala primero con "＋ Agregar base".')
+      return false
+    }
     try {
       await Promise.all(ids.map((id) => updateBasePosition(id, lat, lng)))
       setBasesState((prev) => prev.map((b) => (ids.includes(b.id) ? { ...b, lat, lng } : b)))
@@ -707,17 +741,58 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
       setNotices((prev) => [
         {
           id: `base-${name}-${Date.now()}`,
-          text: `Base ${name} movida a ${lat.toFixed(5)}, ${lng.toFixed(5)} — guardada.`,
+          text: `Base ${name} guardada.`,
           at: new Date(),
           late: false,
         },
         ...prev,
       ].slice(0, 20))
+      return true
     } catch (e) {
       setMapError(
         e instanceof Error ? e.message : 'No se pudo guardar la nueva posición de la base',
       )
+      return false
     }
+  }
+
+  /** Tocar una base en el mapa (solo el dueño): abre su diálogo
+   *  (Editar / Guardar / Cancelar). Fuera de los modos de agregar
+   *  punto / base / recorrido. */
+  function handleBaseClick(name: string) {
+    if (!isOwner) return
+    if (placing || placingBase || markingPath) return
+    setBaseEdit((prev) => selectBase(prev, name))
+  }
+
+  /** "Editar" en el diálogo: solo esa base se vuelve arrastrable. */
+  function handleBaseEditStart(name: string) {
+    const group = groupBasesByName(basesState).find((g) => g.name === name)
+    if (!group) return
+    setBaseEdit((prev) => startBaseEditing(prev, { lat: group.lat, lng: group.lng }))
+  }
+
+  /** Arrastrar la base en edición: el borrador se mueve en pantalla,
+   *  sin guardar todavía. */
+  function handleBaseDrag(name: string, lat: number, lng: number) {
+    setBaseEdit((prev) => {
+      if (prev.status !== 'editing' || prev.name !== name) return prev
+      return updateBaseDraft(prev, { lat, lng })
+    })
+  }
+
+  /** "Guardar" en el diálogo: persiste la posición arrastrada. */
+  async function handleBaseSave(name: string) {
+    const payload = baseEditSavePayload(baseEdit)
+    if (!payload || payload.name !== name) return
+    const ok = await handleBaseDragged(payload.name, payload.lat, payload.lng)
+    if (ok) setBaseEdit(IDLE_BASE_EDIT)
+  }
+
+  /** "Cancelar" en el diálogo: descarta el movimiento y el marcador
+   *  vuelve a su posición guardada. */
+  function handleBaseCancel() {
+    setBaseEdit((prev) => cancelBaseEdit(prev))
   }
 
   /** Vuelve a cargar los recorridos guardados de todas las rutas. */
@@ -1027,34 +1102,40 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     // arranque (CENTRAL + el destino de cada ruta con rol hoy), por el
     // mismo agrupado para que los destinos no se encimen.
     const grouped = groupBasesByName(basesState)
-    if (grouped.length > 0) return grouped
-    const approxRows: Base[] = [
-      {
-        id: 'approx-central',
-        route_id: '',
-        name: 'CENTRAL',
-        side: 'central',
-        lat: null,
-        lng: null,
-        created_at: '',
-      },
-    ]
-    const seen = new Set<string>()
-    for (const t of tracked) {
-      if (seen.has(t.routeName)) continue
-      seen.add(t.routeName)
-      approxRows.push({
-        id: `approx-${t.routeName}`,
-        route_id: '',
-        name: t.routeName,
-        side: 'destino',
-        lat: null,
-        lng: null,
-        created_at: '',
-      })
+    let list = grouped
+    if (grouped.length === 0) {
+      const approxRows: Base[] = [
+        {
+          id: 'approx-central',
+          route_id: '',
+          name: 'CENTRAL',
+          side: 'central',
+          lat: null,
+          lng: null,
+          created_at: '',
+        },
+      ]
+      const seen = new Set<string>()
+      for (const t of tracked) {
+        if (seen.has(t.routeName)) continue
+        seen.add(t.routeName)
+        approxRows.push({
+          id: `approx-${t.routeName}`,
+          route_id: '',
+          name: t.routeName,
+          side: 'destino',
+          lat: null,
+          lng: null,
+          created_at: '',
+        })
+      }
+      list = groupBasesByName(approxRows)
     }
-    return groupBasesByName(approxRows)
-  }, [basesState, tracked])
+    // Mientras se edita una base, muestra su borrador arrastrado en
+    // pantalla; si no, la lista tal cual.
+    if (baseEdit.status !== 'editing') return list
+    return applyDraftToBases(list, baseEdit)
+  }, [basesState, tracked, baseEdit])
 
   const lastNotice = notices[0] ?? null
   const hasApprox = mapCheckpoints.some((c) => c.approximate)
@@ -1101,6 +1182,13 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
         <div className="row-between">
           <h2 className="section-title">Mapa en vivo</h2>
           <div className="row">
+            <button
+              className="btn btn-ghost"
+              type="button"
+              onClick={() => setFullMapOpen(true)}
+            >
+              ⤢ Mapa completo
+            </button>
             <button
               className="btn btn-ghost"
               type="button"
@@ -1191,7 +1279,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
             {timeLabel(lastNotice.at.toISOString())} · {lastNotice.text}
           </div>
         )}
-        <UnitMap
+                <UnitMap
           units={mapUnits}
           checkpoints={mapCheckpoints}
           bases={mapBases}
@@ -1219,9 +1307,68 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           pendingLabel={placingBase ? 'Nueva base' : 'Nuevo punto'}
           canDelete={isOwner}
           onCheckpointDelete={(id, name) => void handleDeleteCheckpoint(id, name)}
-          canDragBases={isOwner}
-          onBaseDragged={(name, lat, lng) => void handleBaseDragged(name, lat, lng)}
+          canEditBases={isOwner}
+          onBaseClick={(name) => handleBaseClick(name)}
+          editingBaseName={baseEdit.status === 'editing' ? baseEdit.name : null}
+          onBaseDrag={(name, lat, lng) => handleBaseDrag(name, lat, lng)}
+          baseEdit={baseEdit}
+          onBaseEditStart={(name) => handleBaseEditStart(name)}
+          onBaseSave={(name) => void handleBaseSave(name)}
+          onBaseCancel={() => handleBaseCancel()}
         />
+        {fullMapOpen && (
+          <div className="map-full-overlay" role="dialog" aria-label="Mapa completo">
+            <div className="map-full-head">
+              <h2 className="section-title">Mapa completo</h2>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setFullMapOpen(false)}
+              >
+                ✕ Cerrar
+              </button>
+            </div>
+            <div className="map-full-body">
+                      <UnitMap
+          units={mapUnits}
+          checkpoints={mapCheckpoints}
+          bases={mapBases}
+          routePaths={mapRoutePaths}
+          draftPath={markingPath ? draftPath : null}
+          onDraftPointDragged={(index, lat, lng) =>
+            setDraftPath((prev) => prev.map((p, i) => (i === index ? { lat, lng } : p)))
+          }
+          onDraftPointDelete={(index) =>
+            setDraftPath((prev) => prev.filter((_, i) => i !== index))
+          }
+          center={APPROX_CENTRAL}
+          canDrag
+          onCheckpointDragged={(id, lat, lng) => void handleCheckpointDragged(id, lat, lng)}
+          onCheckpointLineChanged={(id, bearingDeg, lineLengthM) =>
+            void handleCheckpointLineChanged(id, bearingDeg, lineLengthM)
+          }
+          placing={placing || placingBase || markingPath}
+          onMapClick={(lat, lng) => {
+            if (markingPath) setDraftPath((prev) => [...prev, { lat, lng }])
+            else if (placingBase) setPendingBasePoint({ lat, lng })
+            else setPendingPoint({ lat, lng })
+          }}
+          pendingPoint={placingBase ? pendingBasePoint : pendingPoint}
+          pendingLabel={placingBase ? 'Nueva base' : 'Nuevo punto'}
+          canDelete={isOwner}
+          onCheckpointDelete={(id, name) => void handleDeleteCheckpoint(id, name)}
+          canEditBases={isOwner}
+          onBaseClick={(name) => handleBaseClick(name)}
+          editingBaseName={baseEdit.status === 'editing' ? baseEdit.name : null}
+          onBaseDrag={(name, lat, lng) => handleBaseDrag(name, lat, lng)}
+          baseEdit={baseEdit}
+          onBaseEditStart={(name) => handleBaseEditStart(name)}
+          onBaseSave={(name) => void handleBaseSave(name)}
+          onBaseCancel={() => handleBaseCancel()}
+        />
+            </div>
+          </div>
+        )}
         {placing && (
           <div className="card">
             <h3 className="section-title">Punto nuevo</h3>
@@ -1487,8 +1634,9 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
               girarla o alargarla
             </span>
             <span>
-              Base: cuadro azul — el dueño la arrastra para ubicarla; las bases con el mismo
-              nombre son el mismo lugar. ＋ Agregar base: toca el mapa para crear una.
+              Base: cuadro azul — el dueño toca una base para editarla y guardarla; las bases
+              con el mismo nombre son el mismo lugar. ＋ Agregar base: toca el mapa para crear
+              una.
             </span>
             <span>Mapa: satélite por defecto; cambia la capa arriba a la derecha.</span>
             {isOwner && <span>Toca una meta para quitarla.</span>}
@@ -1503,8 +1651,8 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
         )}
         {hasApproxBases && (
           <p className="muted">
-            Las bases marcadas como «aprox.» están en su posición estimada. Arrástralas en el
-            mapa a su lugar real: la posición queda guardada.
+            Las bases marcadas como «aprox.» están en su posición estimada. Toca una base para
+            editarla y llevarla a su lugar real, y luego guarda.
           </p>
         )}
         {tracked.length === 0 && (
