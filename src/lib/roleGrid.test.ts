@@ -7,6 +7,7 @@ import {
   defaultRoundShape,
   detectStatusWord,
   maxRoundsOf,
+  nextRoundTimes,
   parseCellTime,
   previousTimeFor,
   roleShapeOf,
@@ -152,6 +153,39 @@ describe('detectStatusWord (estado escrito en la celda)', () => {
     expect(detectStatusWord('Se salio')).toBe('se_salio')
     expect(detectStatusWord('  no   subio  ')).toBe('no_subio')
     expect(detectStatusWord('sanción')).toBe('sancion')
+  })
+
+  it('detecta los estados nuevos de la hoja (migración 0003)', () => {
+    expect(detectStatusWord('MANTENIMIENTO')).toBe('mantenimiento')
+    expect(detectStatusWord('SIN CHOFER')).toBe('sin_chofer')
+    expect(detectStatusWord('ENFERMO')).toBe('enfermo')
+    expect(detectStatusWord('NO TRABAJO')).toBe('no_trabajo')
+    expect(detectStatusWord('DOCTOR')).toBe('doctor')
+    expect(detectStatusWord('NO HUBO')).toBe('no_hubo')
+    expect(detectStatusWord('NO SACO')).toBe('no_saco')
+    expect(detectStatusWord('DESCOMPUESTA')).toBe('descompuesta')
+    expect(detectStatusWord('NO ARRANCÓ')).toBe('no_arranco')
+    expect(detectStatusWord('SERVICIO')).toBe('servicio')
+    expect(detectStatusWord('PONCHADO')).toBe('ponchado')
+    expect(detectStatusWord('VACÍO')).toBe('vacio')
+    expect(detectStatusWord('PERSONAL')).toBe('personal')
+    expect(detectStatusWord('FAMILIAR')).toBe('familiar')
+    expect(detectStatusWord('MOTOR')).toBe('motor')
+    expect(detectStatusWord('PUERTA')).toBe('puerta')
+    expect(detectStatusWord('MUELLE')).toBe('muelle')
+  })
+
+  it('alias de la hoja: MANTTO, NO TRABAJA, PONCHADA, MÉDICO, P. PERSONAL, P. FAMILIAR, SALIO', () => {
+    expect(detectStatusWord('MANTTO')).toBe('mantenimiento')
+    expect(detectStatusWord('NO TRABAJA')).toBe('no_trabajo')
+    expect(detectStatusWord('PONCHADA')).toBe('ponchado')
+    expect(detectStatusWord('MÉDICO')).toBe('doctor')
+    expect(detectStatusWord('P. PERSONAL')).toBe('personal')
+    expect(detectStatusWord('P. FAMILIAR')).toBe('familiar')
+    expect(detectStatusWord('SALIO')).toBe('se_salio')
+    // "NO SACÓ" y "NO TRABAJÓ" no necesitan alias: normalizados son sus etiquetas.
+    expect(detectStatusWord('NO SACÓ')).toBe('no_saco')
+    expect(detectStatusWord('NO TRABAJÓ')).toBe('no_trabajo')
   })
 
   it('lo demás no es estado', () => {
@@ -495,6 +529,79 @@ describe('vueltaLabel y buildVueltasGroups (encabezado de dos filas)', () => {
       span: 1,
       sub: null,
       roundIndex: 8,
+    })
+  })
+})
+
+describe('nextRoundTimes (horas de la siguiente vuelta)', () => {
+  const shapeCuautepec = { lastCentralOnly: true, singleTimeAfterFirst: false }
+  const shapeRincones = { lastCentralOnly: true, singleTimeAfterFirst: true }
+
+  it('sin vueltas: primera vuelta desde el TURNO (Central a los 65 min, con destino)', () => {
+    expect(nextRoundTimes([], '05:10', shapeCuautepec)).toEqual({
+      centralAt: '06:15',
+      destinationAt: '07:25',
+    })
+    expect(nextRoundTimes([], '06:30', shapeRincones)).toEqual({
+      centralAt: '07:35',
+      destinationAt: '08:45',
+    })
+  })
+
+  it('con vueltas: deriva de la última (+70 min) y la nueva última solo trae Central', () => {
+    const rounds = [
+      round({ round_index: 1, central_at: '06:15', destination_at: '07:25' }),
+      round({ round_index: 2, central_at: '08:35', destination_at: '09:45' }),
+    ]
+    expect(nextRoundTimes(rounds, '05:10', shapeCuautepec)).toEqual({
+      centralAt: '10:55',
+      destinationAt: null,
+    })
+  })
+
+  it('Rincones: la vuelta nueva trae una sola hora', () => {
+    const rounds = [
+      round({ round_index: 1, central_at: '06:15', destination_at: '07:25' }),
+      round({ round_index: 2, central_at: '08:35', destination_at: null }),
+    ]
+    expect(nextRoundTimes(rounds, '05:10', shapeRincones)).toEqual({
+      centralAt: '09:45',
+      destinationAt: null,
+    })
+  })
+
+  it('sin forma angosta: la vuelta nueva trae las dos horas', () => {
+    const rounds = [
+      round({ round_index: 1, central_at: '06:15', destination_at: '07:25' }),
+    ]
+    expect(
+      nextRoundTimes(rounds, '05:10', {
+        lastCentralOnly: false,
+        singleTimeAfterFirst: false,
+      }),
+    ).toEqual({ centralAt: '08:35', destinationAt: '09:45' })
+  })
+
+  it('si la última no trae destino, deriva de su Central', () => {
+    const rounds = [
+      round({ round_index: 1, central_at: '06:15', destination_at: null }),
+    ]
+    expect(nextRoundTimes(rounds, '05:10', shapeCuautepec)).toEqual({
+      centralAt: '07:25',
+      destinationAt: null,
+    })
+  })
+
+  it('con huecos (vueltas 1, 2, 3 y 5): deriva de la 5, la de mayor índice', () => {
+    const rounds = [
+      round({ round_index: 1, central_at: '08:30', destination_at: '09:28' }),
+      round({ round_index: 2, central_at: '11:00', destination_at: '12:28' }),
+      round({ round_index: 3, central_at: '13:30', destination_at: '14:28' }),
+      round({ round_index: 5, central_at: '18:00', destination_at: null }),
+    ]
+    expect(nextRoundTimes(rounds, '07:20', shapeCuautepec)).toEqual({
+      centralAt: '19:10',
+      destinationAt: null,
     })
   })
 })

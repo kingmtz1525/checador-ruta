@@ -99,3 +99,11 @@ Crea `checador_report_entries`: REGISTROS A MANO de lo que pasa durante el día,
 **Verificado al aplicar (2026-12-05 ~22:50 CST):** la tabla existe en `public` y sus 2 políticas (`checador_report_entries_read`, `checador_report_entries_write`); REST confirma que existe (42501 = existe sin permiso anon, como corresponde al revoke). Pendiente de verificar en la app: que un checador sin acceso a una ruta no vea sus registros (select vacío).
 
 **Nota de despliegue (2026-12-05 ~23:04 CST):** el push con el menú lateral no disparó despliegue porque la app de GitHub "Cloudflare Workers and Pages" (instalación 182806701) solo tenía acceso al repo modas-sophie-pos; se agregó checador-ruta a los repositorios seleccionados y se reconectó. Cada repo nuevo debe agregarse ahí o sus pushes no despliegan.
+
+## 0003 — Más estados de la hoja (ESCRITA 2026-12-06, PENDIENTE DE APLICAR)
+
+Archivo: `supabase/migrations/0003_mas_estados.sql`
+
+Amplía el CHECK de `status` en `checador_role_rounds` y en `checador_checkins` de los 8 estados de la v0 a los 25 que usa la hoja real (conteo del archivo "TRABAJO CENTRAL": TALLER, MANTENIMIENTO, SIN CHOFER, PERMISO, ENFERMO, NO TRABAJO, DOCTOR, NO HUBO, NO SACO, DESCOMPUESTA, NO ARRANCÓ, SERVICIO, PONCHADO, VACÍO, PERSONAL, FAMILIAR, MOTOR, PUERTA, MUELLE, más TALACHA, SE SALIÓ, PAGO, SANCION, NO SUBIO, NO LLEGO). El CHECK de checkins conserva además 'a_tiempo', 'tarde' y 'temprano'. La app ya los trae en `SPECIAL_STATUSES` (`src/lib/checador.ts`) y en los alias de `detectStatusWord` (`src/lib/roleGrid.ts`: MANTTO, NO TRABAJA, PONCHADA, MÉDICO, P. PERSONAL, P. FAMILIAR, SALIO). Idempotente (DO block con `if exists`).
+
+**NO aplicar todavía:** se aplica con aprobación de Cesar, ANTES del seed del rol de hoy (`supabase/seed_roles_2026-12-06.sql`), porque ese seed usa los estados nuevos (NO TRABAJO, SIN CHOFER) y el CHECK viejo lo rechazaría.

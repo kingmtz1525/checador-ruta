@@ -574,6 +574,15 @@ button.chip { font: inherit; cursor: pointer; }
 .rg-icon-btn:active { border-color: var(--accent); }
 .rg-icon-btn:disabled { opacity: 0.55; cursor: default; }
 
+/* Desplegable de estado de TODO el renglón (debajo de los botones ＋/↻/×):
+ * ocupa el ancho de la columna de acciones. */
+.rg-row-status {
+  display: block;
+  width: 100%;
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+}
+
 .level-chip {
   font-size: 0.75rem;
   font-weight: 700;

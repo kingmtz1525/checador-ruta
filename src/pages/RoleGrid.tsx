@@ -22,7 +22,6 @@ import {
 } from '../lib/data'
 import {
   SPECIAL_STATUSES,
-  addMinutesToTime,
   deriveRounds,
   specialLabel,
 } from '../lib/checador'
@@ -32,6 +31,7 @@ import {
   buildVueltasGroups,
   detectStatusWord,
   maxRoundsOf,
+  nextRoundTimes,
   parseCellTime,
   previousTimeFor,
   roleShapeOf,
@@ -396,10 +396,10 @@ export default function RoleGrid({
    *  TURNO (8 si el rol está vacío, como la hoja). Sin unidad — como en
    *  la hoja, donde los turnos se prellenan y la unidad se asigna
    *  después — el renglón se crea sin vueltas: las celdas quedan vacías
-   *  y escribir una hora crea la vuelta. En Jaltepec la unidad sí es
-   *  obligatoria (HORARIO/UNIDAD). */
+   *  y escribir una hora crea la vuelta. En Jaltepec la unidad también
+   *  es opcional: hay salidas sin unidad (vacías en la hoja). */
   async function handleAddItem() {
-    if (!newShift || (isSalidas && !newUnitId)) return
+    if (!newShift) return
     const time = parseCellTime(newShift)
     if (!time) {
       setGridError(
@@ -516,30 +516,154 @@ export default function RoleGrid({
   }
 
   /** Agrega una vuelta al renglón, con sus horas derivadas de la última
-   *  que trae (patrón 70 min); respeta la forma de la ruta: en Rincones
+   *  que trae (patrón 70 min) o del TURNO si no trae ninguna (primera
+   *  Central a los 65 min); respeta la forma de la ruta: en Rincones
    *  la vuelta nueva trae una sola hora, y la última de Cuautepec /
    *  Pedregal solo trae Central. */
   async function handleAddRound(item: ItemWithRounds) {
     const itemShape = roundShapeOf(item.rounds)
-    const last = item.rounds[item.rounds.length - 1]
-    const base = last?.destination_at ?? last?.central_at ?? item.departure_time
-    const central = addMinutesToTime(base, 70)
-    const destination =
-      itemShape.singleTimeAfterFirst || itemShape.lastCentralOnly
-        ? null
-        : addMinutesToTime(central, 70)
+    const { centralAt, destinationAt } = nextRoundTimes(
+      item.rounds,
+      item.departure_time,
+      itemShape,
+    )
     setBusy(true)
     try {
       const created = await addItemRound({
         itemId: item.id,
-        roundIndex: item.rounds.length + 1,
-        centralAt: central,
-        destinationAt: destination,
+        // Máximo + 1, no cantidad + 1: el renglón puede traer huecos
+        // (ej. vueltas 1, 2, 3 y 5, sin la 4).
+        roundIndex:
+          item.rounds.reduce((m, r) => Math.max(m, r.round_index), 0) + 1,
+        centralAt,
+        destinationAt,
       })
       setRows((prev) =>
         prev.map((r) => (r.id === item.id ? { ...r, rounds: [...r.rounds, created] } : r)),
       )
     } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Agrega UNA vuelta a TODOS los renglones a la vez (la siguiente de
+   *  cada uno: derivada de su última vuelta, o del TURNO si no trae
+   *  ninguna). Es el "más columnas" de la hoja: la tabla crece una
+   *  vuelta para todos. */
+  async function handleAddRoundAll() {
+    const snapshot = rows
+    setBusy(true)
+    setGridError(null)
+    setGridNotice(null)
+    try {
+      const createdByItem = new Map<string, RoleRound>()
+      for (const item of rows) {
+        const itemShape =
+          item.rounds.length > 0 ? roundShapeOf(item.rounds) : shape
+        const { centralAt, destinationAt } = nextRoundTimes(
+          item.rounds,
+          item.departure_time,
+          itemShape,
+        )
+        const created = await addItemRound({
+          itemId: item.id,
+          // Máximo + 1, no cantidad + 1: el renglón puede traer huecos.
+          roundIndex:
+            item.rounds.reduce((m, r) => Math.max(m, r.round_index), 0) + 1,
+          centralAt,
+          destinationAt,
+        })
+        createdByItem.set(item.id, created)
+      }
+      setRows((prev) =>
+        prev.map((r) => {
+          const created = createdByItem.get(r.id)
+          return created ? { ...r, rounds: [...r.rounds, created] } : r
+        }),
+      )
+      setGridNotice('Vuelta agregada a todos los renglones.')
+    } catch (e) {
+      setRows(snapshot)
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Quita la ÚLTIMA vuelta de todos los renglones que la tengan. Es el
+   *  "menos columnas" de la hoja. Con confirmación, porque borra horas. */
+  async function handleDeleteLastRoundAll() {
+    const lastByItem = rows
+      .map((item) => ({
+        item,
+        last: item.rounds.reduce<RoleRound | undefined>(
+          (a, b) => (a === undefined || b.round_index > a.round_index ? b : a),
+          undefined,
+        ),
+      }))
+      .filter(
+        (x): x is { item: ItemWithRounds; last: RoleRound } =>
+          x.last !== undefined,
+      )
+    if (lastByItem.length === 0) return
+    if (
+      !window.confirm(
+        '¿Quitar la última vuelta de todos los renglones? Se borran sus horas.',
+      )
+    )
+      return
+    const snapshot = rows
+    const lastIds = new Set(lastByItem.map((x) => x.last.id))
+    setBusy(true)
+    try {
+      for (const { last } of lastByItem) {
+        await deleteItemRound(last.id)
+      }
+      setRows((prev) =>
+        prev.map((r) => ({
+          ...r,
+          rounds: r.rounds.filter((x) => !lastIds.has(x.id)),
+        })),
+      )
+      setGridNotice('Última vuelta quitada de todos los renglones.')
+    } catch (e) {
+      setRows(snapshot)
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Estado común de todas las vueltas de un renglón, o null si no
+   *  tienen estado o lo tienen distinto (renglón mezclado). */
+  function rowCommonStatus(item: ItemWithRounds): CheckinStatus | null {
+    if (item.rounds.length === 0) return null
+    const first = item.rounds[0].status
+    return item.rounds.every((r) => r.status === first) ? first : null
+  }
+
+  /** Marca TODO el renglón con un estado (todas sus vueltas) o lo quita
+   *  con "Hora normal" (las horas se conservan). Es como la hoja, donde
+   *  un renglón entero dice TALLER o SIN CHOFER. */
+  async function handleRowStatus(item: ItemWithRounds, value: string) {
+    const status = (value || null) as CheckinStatus | null
+    const current = rowCommonStatus(item)
+    if (status === current) return
+    const snapshot = item
+    const next: ItemWithRounds = {
+      ...item,
+      rounds: item.rounds.map((r) => ({ ...r, status })),
+    }
+    setRows((prev) => prev.map((r) => (r.id === item.id ? next : r)))
+    setBusy(true)
+    try {
+      for (const r of item.rounds) {
+        await updateItemRound(r.id, { status })
+      }
+    } catch (e) {
+      setRows((prev) => prev.map((r) => (r.id === item.id ? snapshot : r)))
       fail(e)
     } finally {
       setBusy(false)
@@ -827,6 +951,24 @@ export default function RoleGrid({
       </p>
       {gridError && <p className="bad">{gridError}</p>}
       {gridNotice && <p className="good">{gridNotice}</p>}
+      {canEdit && !isSalidas && rows.length > 0 && (
+        <div className="row" style={{ marginBottom: '0.6rem' }}>
+          <Button variant="ghost" onClick={() => void handleAddRoundAll()} busy={busy}>
+            ＋ Vuelta a todos
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => void handleDeleteLastRoundAll()}
+            busy={busy}
+            disabled={maxRounds === 0}
+          >
+            − Vuelta a todos
+          </Button>
+          <span className="muted">
+            Agrega o quita una columna de vuelta para toda la hoja.
+          </span>
+        </div>
+      )}
       <div className="role-grid-wrap">
         <table className="role-grid">
           <thead>
@@ -1010,6 +1152,21 @@ export default function RoleGrid({
                         >
                           ×
                         </button>
+                        <select
+                          className="rg-row-status"
+                          value={rowCommonStatus(item) ?? ''}
+                          disabled={busy || item.rounds.length === 0}
+                          aria-label="Estado de todo el renglón"
+                          title="Estado de todo el renglón: marca todas sus vueltas (o quítalo con Hora normal). El TURNO sigue mostrando su hora."
+                          onChange={(e) => void handleRowStatus(item, e.target.value)}
+                        >
+                          <option value="">Hora normal</option>
+                          {SPECIAL_STATUSES.map((s) => (
+                            <option key={s.value} value={s.value}>
+                              {s.label}
+                            </option>
+                          ))}
+                        </select>
                       </>
                     )}
                   </td>
@@ -1023,7 +1180,7 @@ export default function RoleGrid({
       {canEdit && (
         <>
           <div className="row" style={{ marginTop: '0.8rem' }}>
-            <Field label={isSalidas ? 'Unidad' : 'Unidad (opcional)'}>
+            <Field label="Unidad (opcional)">
               <select value={newUnitId} onChange={(e) => setNewUnitId(e.target.value)}>
                 <option value="">Elige la unidad…</option>
                 {units.map((u) => (
@@ -1046,7 +1203,7 @@ export default function RoleGrid({
             <Button
               onClick={() => void handleAddItem()}
               busy={busy}
-              disabled={isSalidas ? !newUnitId || !newShift : !newShift}
+              disabled={!newShift}
             >
               {isSalidas ? '＋ Agregar salida' : '＋ Agregar renglón'}
             </Button>
@@ -1080,10 +1237,12 @@ export default function RoleGrid({
           el renglón queda sin vueltas y se va llenando según la situación. Si la unidad
           no está en la lista, el dueño la registra en «Unidades y datos». Las horas se
           escriben como en la hoja, sin AM/PM: después de las 12:58, "2:00" es las 2 de
-          la tarde. Tip: en una hora puedes escribir un estado de la hoja (TALACHA, SE
-          SALIÓ, PAGO, SANCION, NO SUBIO, NO LLEGO, TALLER o PERMISO) y la vuelta queda
-          marcada con ese estado; para volver a las horas, elige «Hora normal» en la
-          vuelta.
+          la tarde. Tip: en una hora puedes escribir un estado de la hoja (TALACHA,
+          TALLER, PERMISO, SIN CHOFER, NO TRABAJO…) y la vuelta queda marcada con ese
+          estado; para volver a las horas, elige «Hora normal» en la vuelta. Arriba de la tabla, «＋ Vuelta a todos» agrega una columna de vuelta
+          para toda la hoja y «− Vuelta a todos» quita la última; en cada renglón, el
+          desplegable de abajo de los botones marca TODO el renglón con un estado (o lo
+          quita con «Hora normal»).
         </p>
       )}
     </div>

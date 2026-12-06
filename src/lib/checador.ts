@@ -76,10 +76,29 @@ export type CheckinStatus =
   | 'no_llego'
   | 'taller'
   | 'permiso'
+  | 'mantenimiento'
+  | 'sin_chofer'
+  | 'enfermo'
+  | 'no_trabajo'
+  | 'doctor'
+  | 'no_hubo'
+  | 'no_saco'
+  | 'descompuesta'
+  | 'no_arranco'
+  | 'servicio'
+  | 'ponchado'
+  | 'vacio'
+  | 'personal'
+  | 'familiar'
+  | 'motor'
+  | 'puerta'
+  | 'muelle'
 
 export type CheckinSource = 'gps' | 'manual'
 
-/** Estados especiales de la hoja, con su etiqueta tal como se escribe. */
+/** Estados especiales de la hoja, con su etiqueta tal como se escribe.
+ *  Los 8 primeros son los de la v0; los demás salen del conteo real del
+ *  archivo "TRABAJO CENTRAL" (migración 0003). */
 export const SPECIAL_STATUSES: { value: CheckinStatus; label: string }[] = [
   { value: 'talacha', label: 'TALACHA' },
   { value: 'se_salio', label: 'SE SALIÓ' },
@@ -89,6 +108,23 @@ export const SPECIAL_STATUSES: { value: CheckinStatus; label: string }[] = [
   { value: 'no_llego', label: 'NO LLEGO' },
   { value: 'taller', label: 'TALLER' },
   { value: 'permiso', label: 'PERMISO' },
+  { value: 'mantenimiento', label: 'MANTENIMIENTO' },
+  { value: 'sin_chofer', label: 'SIN CHOFER' },
+  { value: 'enfermo', label: 'ENFERMO' },
+  { value: 'no_trabajo', label: 'NO TRABAJO' },
+  { value: 'doctor', label: 'DOCTOR' },
+  { value: 'no_hubo', label: 'NO HUBO' },
+  { value: 'no_saco', label: 'NO SACO' },
+  { value: 'descompuesta', label: 'DESCOMPUESTA' },
+  { value: 'no_arranco', label: 'NO ARRANCÓ' },
+  { value: 'servicio', label: 'SERVICIO' },
+  { value: 'ponchado', label: 'PONCHADO' },
+  { value: 'vacio', label: 'VACÍO' },
+  { value: 'personal', label: 'PERSONAL' },
+  { value: 'familiar', label: 'FAMILIAR' },
+  { value: 'motor', label: 'MOTOR' },
+  { value: 'puerta', label: 'PUERTA' },
+  { value: 'muelle', label: 'MUELLE' },
 ]
 
 /** ¿El estatus es uno de los especiales (sin hora real)? */

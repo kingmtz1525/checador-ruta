@@ -9,7 +9,7 @@
 // - Rincones: orden 1-16 + UNIDAD | TURNO | 1ª vuelta con 2 horas y
 //   vueltas 2-8 con UNA sola hora cada una.
 // - Jaltepec: lista de salidas HORARIO/UNIDAD, algunas con prefijo "SD".
-import { SPECIAL_STATUSES } from './checador'
+import { SPECIAL_STATUSES, addMinutesToTime, deriveRounds } from './checador'
 import type { CheckinStatus, RoleItem, RoleRound } from './checador'
 
 /** Vueltas que se generan al agregar un renglón con unidad a un rol
@@ -180,15 +180,60 @@ function normalizeWord(s: string): string {
     .replace(/\s+/g, ' ')
 }
 
+/** Alias que se escriben en la hoja para un estado (claves ya
+ *  normalizadas: sin acentos, en minúsculas, un solo espacio). "NO SACÓ"
+ *  y "NO TRABAJÓ" no necesitan alias: normalizados son "no saco" y "no
+ *  trabajo", iguales a sus etiquetas. */
+const STATUS_ALIASES: Record<string, CheckinStatus> = {
+  mantto: 'mantenimiento',
+  'no trabaja': 'no_trabajo',
+  ponchada: 'ponchado',
+  medico: 'doctor',
+  'p. personal': 'personal',
+  'p. familiar': 'familiar',
+  salio: 'se_salio',
+}
+
 /** Si el texto de una celda es un estado de la hoja (TALACHA, SE SALIÓ,
- *  PAGO, SANCION, NO SUBIO, NO LLEGO, TALLER, PERMISO), lo devuelve;
- *  insensible a acentos y mayúsculas ("se salió" = "SE SALIO"). En
- *  cualquier otro caso, null. */
+ *  PAGO, SANCION, NO SUBIO, NO LLEGO, TALLER, PERMISO, MANTENIMIENTO,
+ *  SIN CHOFER…), lo devuelve; insensible a acentos y mayúsculas
+ *  ("se salió" = "SE SALIO") y con alias ("MANTTO" = MANTENIMIENTO,
+ *  "P. PERSONAL" = PERSONAL). En cualquier otro caso, null. */
 export function detectStatusWord(raw: string): CheckinStatus | null {
   const norm = normalizeWord(raw)
   if (!norm) return null
-  const found = SPECIAL_STATUSES.find((s) => normalizeWord(s.label) === norm)
-  return found ? found.value : null
+  const byLabel = SPECIAL_STATUSES.find((s) => normalizeWord(s.label) === norm)
+  if (byLabel) return byLabel.value
+  return STATUS_ALIASES[norm] ?? null
+}
+
+/** Horas de la SIGUIENTE vuelta de un renglón (la que se agrega con ＋,
+ *  por renglón o a todo el rol). Sin vueltas, es la primera vuelta
+ *  derivada del TURNO (primera Central a los 65 min, como al generar el
+ *  renglón); con vueltas, deriva de la última que trae (patrón 70 min).
+ *  Respeta la forma: en Rincones la vuelta nueva trae una sola hora, y
+ *  la última de Cuautepec/Pedregal solo trae Central. */
+export function nextRoundTimes(
+  rounds: RoleRound[],
+  turno: string,
+  shape: RoundShape,
+): { centralAt: string | null; destinationAt: string | null } {
+  if (rounds.length === 0) {
+    return deriveRounds(turno, 1, {
+      lastCentralOnly: false,
+      singleTimeAfterFirst: shape.singleTimeAfterFirst,
+    })[0]
+  }
+  // La última es la de mayor round_index (los renglones pueden traer
+  // huecos: ej. CAPIBARA con vueltas 1, 2, 3 y 5, sin la 4).
+  const last = rounds.reduce((a, b) => (b.round_index > a.round_index ? b : a))
+  const base = last?.destination_at ?? last?.central_at ?? turno
+  const central = addMinutesToTime(base, 70)
+  const destination =
+    shape.singleTimeAfterFirst || shape.lastCentralOnly
+      ? null
+      : addMinutesToTime(central, 70)
+  return { centralAt: central, destinationAt: destination }
 }
 
 export type GridColumnKind =
