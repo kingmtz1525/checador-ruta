@@ -144,9 +144,32 @@
 }
 
 /* Unidad de prueba (PRUEBA): morada, claramente distinta de las
- * unidades del rol del día. */
+ * unidades del rol del día. Hoy cada ruta lleva su propio color
+ * (azul, gris o naranja) con style inline; el morado queda de respaldo. */
 .um-unit--prueba {
   background: #7c3aed;
+}
+
+/* Etiqueta corta bajo el círculo de una unidad de prueba: su ruta
+ * (CUAUTEPEC, PEDREGAL, RINCONES, JALTEPEC). */
+.um-unit-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.um-unit-label {
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: rgb(255 255 255 / 0.95);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 /* Punto de paso del borrador de recorrido: círculo azul con su número. */

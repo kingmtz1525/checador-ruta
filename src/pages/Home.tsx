@@ -46,7 +46,8 @@ import {
 } from '../lib/baseEdit'
 import type { BaseEditState } from '../lib/baseEdit'
 import { buildSimPath } from '../lib/routePaths'
-import { TEST_UNIT_ID, TEST_UNIT_NUMBER, createTestRun, testUnitCrossing, testUnitLegEvent } from '../lib/testUnit'
+import { orderRouteTabs } from '../lib/routeTabs'
+import { TEST_UNIT_NUMBER, createTestRun, testUnitColorForRoute, testUnitCrossing, testUnitLegEvent } from '../lib/testUnit'
 import type { TestRun } from '../lib/testUnit'
 import { toMapCheckpoint } from '../lib/mapCheckpoints'
 import { loadMapLayer, saveMapLayer } from '../lib/mapLayers'
@@ -155,15 +156,25 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   // paso; se arrastran para moverlos y se guardan para la ruta.
   const [markingPath, setMarkingPath] = useState(false)
   const [draftPath, setDraftPath] = useState<LatLng[]>([])
-  // Unidad de prueba (microbús simulado PRUEBA, sin rol armado).
-  const [testRun, setTestRun] = useState<TestRun | null>(null)
-  const [testPos, setTestPos] = useState<{ lat: number; lng: number; at: Date } | null>(null)
+  // Unidades de prueba (microbuses simulados PRUEBA, sin rol armado):
+  // UNA POR RUTA, cada una con su propio color y corrida. El proveedor
+  // es uno solo con las 4 unidades; las posiciones viven en un mapa
+  // por id de unidad y las corridas en otro, también por id.
+  const [testRuns, setTestRuns] = useState<TestRun[]>([])
+  const [testPositions, setTestPositions] = useState<
+    Map<string, { lat: number; lng: number; at: Date }>
+  >(new Map())
   const [testPaused, setTestPaused] = useState(false)
   const [testBusy, setTestBusy] = useState(false)
-  const testRunRef = useRef<TestRun | null>(null)
+  const testRunsRef = useRef(new Map<string, TestRun>())
   const testProviderRef = useRef<SimulatedProvider | null>(null)
-  const testPathRef = useRef<LatLng[]>([])
-  const testPrevPosRef = useRef<{ lat: number; lng: number; at: Date } | null>(null)
+  const testPathsRef = useRef(new Map<string, LatLng[]>())
+  const testPrevPosRef = useRef(new Map<string, { lat: number; lng: number; at: Date }>())
+
+  /** Refleja las corridas de prueba en el estado (para pintar). */
+  function refreshTestRuns() {
+    setTestRuns([...testRunsRef.current.values()])
+  }
 
   useEffect(() => {
     pathsByRouteRef.current = pathsByRoute
@@ -618,15 +629,21 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     }
   }
 
-  /** Una posición de la unidad de prueba: se revisa la salida de la
-   *  base, los cruces de meta y el cambio de tramo. Todo en memoria:
-   *  sus checadas no se guardan en las checadas del día (no hay rol). */
+  /** Una posición de una unidad de prueba: se revisa la salida de la
+   *  base, los cruces de meta y el cambio de tramo, SOLO contra las
+   *  checadas de SU ruta (cada corrida lleva su propio id). Todo en
+   *  memoria: sus checadas no se guardan en las checadas del día
+   *  (no hay rol). */
   function handleTestPosition(pos: UnitPosition) {
-    const run = testRunRef.current
+    const run = testRunsRef.current.get(pos.unitId)
     if (!run || run.finished) return
-    const prevPos = testPrevPosRef.current
-    testPrevPosRef.current = { lat: pos.lat, lng: pos.lng, at: pos.at }
-    setTestPos({ lat: pos.lat, lng: pos.lng, at: pos.at })
+    const prevPos = testPrevPosRef.current.get(pos.unitId) ?? null
+    testPrevPosRef.current.set(pos.unitId, { lat: pos.lat, lng: pos.lng, at: pos.at })
+    setTestPositions((prev) => {
+      const next = new Map(prev)
+      next.set(pos.unitId, { lat: pos.lat, lng: pos.lng, at: pos.at })
+      return next
+    })
     // Salida de la base de este tramo (CENTRAL en salida, destino en
     // retorno): estaba dentro y salió.
     const routeBases = routeBaseCoordsRef.current.get(run.routeId) ?? []
@@ -636,8 +653,8 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
         run.legDepartureAt = pos.at
         setNotices((prev) => [
           {
-            id: `test-dep-${Date.now()}`,
-            text: formatDepartureNotice(TEST_UNIT_NUMBER, base.name, pos.at),
+            id: `test-dep-${run.unitId}-${Date.now()}`,
+            text: formatDepartureNotice(run.displayName, base.name, pos.at),
             at: pos.at,
             late: false,
           },
@@ -647,22 +664,22 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     }
     const record = testUnitCrossing(run, prevPos, pos)
     if (record) {
-      setTestRun({ ...run })
+      refreshTestRuns()
       setNotices((prev) => [
         { id: record.id, text: record.notice, at: record.actualAt, late: record.status === 'tarde' },
         ...prev,
       ].slice(0, 20))
     }
-    const event = testUnitLegEvent(run, pos, testPathRef.current)
+    const event = testUnitLegEvent(run, pos, testPathsRef.current.get(pos.unitId) ?? [])
     if (event === 'turnaround') {
       run.leg = 'retorno'
       run.retornoStartedAt = pos.at
       run.legDepartureAt = pos.at
-      setTestRun({ ...run })
+      refreshTestRuns()
       setNotices((prev) => [
         {
-          id: `test-turn-${Date.now()}`,
-          text: `${TEST_UNIT_NUMBER} llegó a ${run.destinationName} — vuelve a CENTRAL.`,
+          id: `test-turn-${run.unitId}-${Date.now()}`,
+          text: `${run.displayName} llegó a ${run.destinationName} — vuelve a CENTRAL.`,
           at: pos.at,
           late: false,
         },
@@ -670,29 +687,35 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
       ].slice(0, 20))
     } else if (event === 'complete') {
       run.finished = true
-      testProviderRef.current?.stop()
-      testProviderRef.current = null
-      setTestPos(null)
-      setTestPaused(false)
-      setTestRun({ ...run })
+      testPrevPosRef.current.delete(pos.unitId)
+      testPathsRef.current.delete(pos.unitId)
+      setTestPositions((prev) => {
+        const next = new Map(prev)
+        next.delete(pos.unitId)
+        return next
+      })
+      refreshTestRuns()
       setNotices((prev) => [
         {
-          id: `test-done-${Date.now()}`,
-          text: `${TEST_UNIT_NUMBER} completó el recorrido de ${run.routeName}.`,
+          id: `test-done-${run.unitId}-${Date.now()}`,
+          text: `${run.displayName} completó el recorrido de ${run.routeName}.`,
           at: pos.at,
           late: false,
         },
         ...prev,
       ].slice(0, 20))
+      // Si ya terminaron las 4, se apaga el proveedor.
+      if ([...testRunsRef.current.values()].every((r) => r.finished)) {
+        testProviderRef.current?.stop()
+        testProviderRef.current = null
+        setTestPaused(false)
+      }
     }
   }
   const handleTestPositionRef = useRef(handleTestPosition)
   useEffect(() => {
     handleTestPositionRef.current = handleTestPosition
   })
-  useEffect(() => {
-    testRunRef.current = testRun
-  }, [testRun])
 
   // Al salir del Tablero, se detiene la unidad de prueba.
   useEffect(
@@ -702,71 +725,86 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     [],
   )
 
-  /** Lanza la unidad de prueba en la ruta seleccionada: sin rol armado.
-   *  Sale de su base, sigue el recorrido guardado (o el corredor recto)
-   *  y cruza las líneas de checada como una unidad real. */
+  /** Lanza las unidades de prueba: UNA POR RUTA, sin rol armado.
+   *  Cada una sale de CENTRAL, sigue el recorrido guardado de su ruta
+   *  (o el corredor recto) y cruza solo las líneas de checada de su
+   *  ruta como una unidad real. Si ya hay una corrida activa no se
+   *  duplica (el botón se deshabilita mientras haya una en curso). */
   async function handleStartTest() {
-    if (!mapRouteId || testProviderRef.current) return
+    if (testProviderRef.current || allRoutes.length === 0) return
     setTestBusy(true)
     setMapError(null)
     try {
-      const routeName = routeNames.get(mapRouteId) ?? 'ruta'
-      const cps = await fetchCheckpoints(mapRouteId)
-      const times = await fetchAllCheckpointTimes(cps.map((c) => c.id))
-      const resolved = cps.map((cp) => {
-        const res = resolveCheckpointCoord(cp.name, cp.lat, cp.lng)
-        return res ? { ...cp, lat: res.lat, lng: res.lng } : cp
-      })
-      const saved = pathsByRouteRef.current.get(mapRouteId) ?? []
-      const path = buildSimPath(
-        resolved
-          .filter((c) => c.lat !== null && c.lng !== null)
-          .map((c) => ({ lat: c.lat as number, lng: c.lng as number })),
-        saved.length >= 2 ? saved : null,
-        routeName,
+      const routes = orderRouteTabs(allRoutes)
+      const startedAt = new Date()
+      const built = await Promise.all(
+        routes.map(async (route) => {
+          try {
+            const routeName = routeNames.get(route.id) ?? route.name
+            const cps = await fetchCheckpoints(route.id)
+            const times = await fetchAllCheckpointTimes(cps.map((c) => c.id))
+            const resolved = cps.map((cp) => {
+              const res = resolveCheckpointCoord(cp.name, cp.lat, cp.lng)
+              return res ? { ...cp, lat: res.lat, lng: res.lng } : cp
+            })
+            const saved = pathsByRouteRef.current.get(route.id) ?? []
+            const path = buildSimPath(
+              resolved
+                .filter((c) => c.lat !== null && c.lng !== null)
+                .map((c) => ({ lat: c.lat as number, lng: c.lng as number })),
+              saved.length >= 2 ? saved : null,
+              routeName,
+            )
+            if (path.length < 2) return null
+            const destBase = (routeBaseCoordsRef.current.get(route.id) ?? []).find(
+              (b) => b.side === 'destino',
+            )
+            const run = createTestRun({
+              routeId: route.id,
+              routeName,
+              destinationName: destBase?.name ?? routeName,
+              checkpoints: resolved,
+              times,
+              workDate: todayLocal(),
+              startedAt,
+            })
+            return { run, path }
+          } catch {
+            return null
+          }
+        }),
       )
-      if (path.length < 2) {
-        setMapError('No hay camino para simular en esta ruta.')
+      const ready = built.filter((b): b is { run: TestRun; path: LatLng[] } => b !== null)
+      if (ready.length === 0) {
+        setMapError('No hay camino para simular en ninguna ruta.')
         return
       }
-      const destBase = (routeBaseCoordsRef.current.get(mapRouteId) ?? []).find(
-        (b) => b.side === 'destino',
-      )
-      const run = createTestRun({
-        routeId: mapRouteId,
-        routeName,
-        destinationName: destBase?.name ?? routeName,
-        checkpoints: resolved,
-        times,
-        workDate: todayLocal(),
-        startedAt: new Date(),
-      })
-      const provider = new SimulatedProvider([
-        {
-          unitId: TEST_UNIT_ID,
+      const provider = new SimulatedProvider(
+        ready.map(({ run, path }) => ({
+          unitId: run.unitId,
           unitNumber: TEST_UNIT_NUMBER,
           roleId: null,
-          itemId: TEST_UNIT_ID,
+          itemId: run.unitId,
           path,
           speedKmh: 30,
-        },
-      ])
-      testPathRef.current = path
-      testPrevPosRef.current = null
-      testRunRef.current = run
-      setTestRun(run)
-      setTestPos(null)
+        })),
+      )
+      testRunsRef.current = new Map(ready.map(({ run }) => [run.unitId, run]))
+      testPathsRef.current = new Map(ready.map(({ run, path }) => [run.unitId, path]))
+      testPrevPosRef.current = new Map()
+      refreshTestRuns()
+      setTestPositions(new Map())
       setTestPaused(false)
       provider.subscribe((pos) => void handleTestPositionRef.current(pos))
       provider.start()
       testProviderRef.current = provider
       setNotices((prev) => [
-        {
-          id: `test-start-${Date.now()}`,
-          text: `${TEST_UNIT_NUMBER} salió a probar el recorrido de ${routeName}.`,
+        ...ready.map(({ run }) => ({
+          id: `test-start-${run.unitId}-${Date.now()}`,
+          text: `${run.displayName} salió a probar el recorrido de ${run.routeName}.`,
           at: new Date(),
           late: false,
-        },
+        })),
         ...prev,
       ].slice(0, 20))
     } catch (e) {
@@ -778,7 +816,8 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
 
   function handlePauseTest() {
     const provider = testProviderRef.current
-    if (!provider || !testRunRef.current || testRunRef.current.finished) return
+    if (!provider || testRunsRef.current.size === 0) return
+    if ([...testRunsRef.current.values()].every((r) => r.finished)) return
     if (testPaused) {
       provider.start()
       setTestPaused(false)
@@ -791,11 +830,13 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   function handleStopTest() {
     testProviderRef.current?.stop()
     testProviderRef.current = null
-    if (testRunRef.current) {
-      testRunRef.current.finished = true
-      setTestRun({ ...testRunRef.current })
+    for (const run of testRunsRef.current.values()) {
+      run.finished = true
     }
-    setTestPos(null)
+    testPathsRef.current = new Map()
+    testPrevPosRef.current = new Map()
+    refreshTestRuns()
+    setTestPositions(new Map())
     setTestPaused(false)
   }
 
@@ -826,20 +867,25 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           status: unitDayStatus(checkinsByUnit.get(t.unitId) ?? []),
         }
       })
-    // Unidad de prueba (PRUEBA, morada): no es del rol del día.
-    if (testPos) {
+    // Unidades de prueba (una por ruta, con su color y etiqueta):
+    // no son del rol del día.
+    for (const [unitId, pos] of testPositions) {
+      const run = testRuns.find((r) => r.unitId === unitId)
+      if (!run) continue
       out.push({
-        unitId: TEST_UNIT_ID,
+        unitId,
         unitNumber: TEST_UNIT_NUMBER,
-        lat: testPos.lat,
-        lng: testPos.lng,
+        lat: pos.lat,
+        lng: pos.lng,
         status: 'prueba',
+        color: testUnitColorForRoute(run.routeName),
+        label: run.routeName,
       })
     }
     return out
-  }, [tracked, positions, checkinsByUnit, testPos])
+  }, [tracked, positions, checkinsByUnit, testPositions, testRuns])
 
-  const testActive = testRun !== null && !testRun.finished
+  const testActive = testRuns.some((r) => !r.finished)
 
   const mapRoutePaths = useMemo(
     () =>
@@ -1277,11 +1323,11 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           </div>
         )}
         <div className="card test-card">
-          <h3>Unidad de prueba</h3>
+          <h3>Unidades de prueba (una por ruta)</h3>
           <div className="row">
             <Button
               onClick={() => void handleStartTest()}
-              disabled={testBusy || testActive || !mapRouteId}
+              disabled={testBusy || testActive || allRoutes.length === 0}
             >
               Probar recorrido
             </Button>
@@ -1291,17 +1337,15 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
             <Button variant="ghost" onClick={handleStopTest} disabled={!testActive}>
               Detener
             </Button>
-            {testRun && (
+            {testRuns.length > 0 && (
               <span className="muted">
-                PRUEBA · {testRun.routeName} ·{' '}
-                {testRun.finished
-                  ? 'recorrido terminado'
-                  : testRun.leg === 'salida'
-                    ? 'de salida'
-                    : 'de retorno'}
-                {testPaused && !testRun.finished ? ' · en pausa' : ''} ·{' '}
-                {testRun.checkins.length} checada
-                {testRun.checkins.length === 1 ? '' : 's'}
+                PRUEBA · {testRuns.length} {testRuns.length === 1 ? 'ruta' : 'rutas'} ·{' '}
+                {testRuns.filter((r) => !r.finished).length} en curso
+                {testRuns.some((r) => r.finished)
+                  ? ` · ${testRuns.filter((r) => r.finished).length} terminadas`
+                  : ''}
+                {testPaused && testActive ? ' · en pausa' : ''} ·{' '}
+                {testRuns.reduce((n, r) => n + r.checkins.length, 0)} checadas
               </span>
             )}
           </div>
@@ -1324,8 +1368,13 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
               Sin checadas
             </span>
             <span>
-              <span className="dot" style={{ background: '#7c3aed' }} />
-              Unidad de prueba (PRUEBA)
+              Prueba:{' '}
+              {orderRouteTabs(allRoutes).map((r) => (
+                <span key={r.id}>
+                  <span className="dot" style={{ background: testUnitColorForRoute(r.name) }} />
+                  {r.name}{' '}
+                </span>
+              ))}
             </span>
           </div>
         </div>

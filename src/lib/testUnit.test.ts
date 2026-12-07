@@ -7,7 +7,10 @@ import type { LatLng } from './gps'
 import {
   TEST_UNIT_NUMBER,
   createTestRun,
+  testUnitColorForRoute,
   testUnitCrossing,
+  testUnitDisplayName,
+  testUnitIdForRoute,
   testUnitLegEvent,
 } from './testUnit'
 import type { TestRun } from './testUnit'
@@ -108,6 +111,86 @@ function makeRun(startedAt = new Date(2026, 11, 6, 6, 0)): TestRun {
     startedAt,
   })
 }
+
+describe('testUnitColorForRoute', () => {
+  it('Cuautepec y Pedregal azul', () => {
+    expect(testUnitColorForRoute('CUAUTEPEC')).toBe('#1d4ed8')
+    expect(testUnitColorForRoute('Cuautepec')).toBe('#1d4ed8')
+    expect(testUnitColorForRoute('cuautepec')).toBe('#1d4ed8')
+    expect(testUnitColorForRoute('PEDREGAL')).toBe('#1d4ed8')
+    expect(testUnitColorForRoute('Pedregal')).toBe('#1d4ed8')
+  })
+
+  it('Rincones gris', () => {
+    expect(testUnitColorForRoute('RINCONES')).toBe('#6b7280')
+    expect(testUnitColorForRoute('Rincones')).toBe('#6b7280')
+  })
+
+  it('Jaltepec naranja, sin importar mayúsculas ni acentos', () => {
+    expect(testUnitColorForRoute('JALTEPEC')).toBe('#ea580c')
+    expect(testUnitColorForRoute('Jaltepec')).toBe('#ea580c')
+    expect(testUnitColorForRoute('jaltépec')).toBe('#ea580c')
+    expect(testUnitColorForRoute('  JALTEPEC  ')).toBe('#ea580c')
+  })
+
+  it('una ruta desconocida queda azul', () => {
+    expect(testUnitColorForRoute('OTRA RUTA')).toBe('#1d4ed8')
+    expect(testUnitColorForRoute('')).toBe('#1d4ed8')
+  })
+})
+
+describe('una unidad de prueba por ruta', () => {
+  it('cada ruta tiene su propio id y nombre en los avisos', () => {
+    const cuautepec = makeRun()
+    const pedregal = createTestRun({
+      routeId: 'route-2',
+      routeName: 'PEDREGAL',
+      destinationName: 'PEDREGAL',
+      checkpoints: [bravo],
+      times,
+      workDate: '2026-12-06',
+      startedAt: new Date(2026, 11, 6, 6, 0),
+    })
+    expect(cuautepec.unitId).toBe('test-prueba-cuautepec')
+    expect(pedregal.unitId).toBe('test-prueba-pedregal')
+    expect(cuautepec.unitId).not.toBe(pedregal.unitId)
+    expect(cuautepec.displayName).toBe('PRUEBA CUAUTEPEC')
+    expect(pedregal.displayName).toBe('PRUEBA PEDREGAL')
+    expect(testUnitIdForRoute('Jaltepec')).toBe('test-prueba-jaltepec')
+    expect(testUnitDisplayName('rincones')).toBe('PRUEBA RINCONES')
+  })
+
+  it('dos rutas cruzando el mismo punto registran su propia checada, sin contaminarse', () => {
+    const cuautepec = makeRun()
+    const pedregal = createTestRun({
+      routeId: 'route-2',
+      routeName: 'PEDREGAL',
+      destinationName: 'PEDREGAL',
+      checkpoints: [bravo],
+      times,
+      workDate: '2026-12-06',
+      startedAt: new Date(2026, 11, 6, 6, 0),
+    })
+    const path = buildSimPath([bravoCoord], null, 'CUAUTEPEC')
+    const positions = samplePath(path, new Date(2026, 11, 6, 6, 0))
+    let prev: { lat: number; lng: number; at: Date } | null = null
+    let recordC: ReturnType<typeof testUnitCrossing> = null
+    let recordP: ReturnType<typeof testUnitCrossing> = null
+    for (const pos of positions) {
+      recordC = testUnitCrossing(cuautepec, prev, pos) ?? recordC
+      recordP = testUnitCrossing(pedregal, prev, pos) ?? recordP
+      prev = pos
+      if (recordC && recordP) break
+    }
+    expect(recordC).not.toBeNull()
+    expect(recordP).not.toBeNull()
+    expect(recordC?.id).not.toBe(recordP?.id)
+    expect(recordC?.notice).toContain('PRUEBA CUAUTEPEC')
+    expect(recordP?.notice).toContain('PRUEBA PEDREGAL')
+    expect(cuautepec.checkins).toHaveLength(1)
+    expect(pedregal.checkins).toHaveLength(1)
+  })
+})
 
 describe('createTestRun', () => {
   it('nace en salida, sin checadas y sin terminar', () => {
@@ -238,7 +321,7 @@ describe('unidad de prueba: recorrido completo sin rol armado', () => {
     }
     expect(record).not.toBeNull()
     expect(record?.expectedAt).toEqual(new Date(2026, 11, 6, 6, 30))
-    expect(record?.notice).toContain('Unidad PRUEBA salió de CENTRAL 06:05')
+    expect(record?.notice).toContain('Unidad PRUEBA CUAUTEPEC salió de CENTRAL 06:05')
   })
 
   it('sin tiempo configurado para la banda: no registra checada', () => {

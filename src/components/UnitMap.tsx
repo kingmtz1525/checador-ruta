@@ -27,8 +27,13 @@ export interface MapUnit {
   unitNumber: string
   lat: number
   lng: number
-  /** 'prueba' es la unidad de prueba (PRUEBA, morada). */
+  /** 'prueba' es una unidad de prueba (color y etiqueta de su ruta). */
   status: UnitDayStatus | 'prueba'
+  /** Color de fondo del círculo (por defecto, el de su estado). Las
+   *  unidades de prueba llevan el color de su ruta. */
+  color?: string
+  /** Etiqueta corta bajo el círculo (la ruta de una unidad de prueba). */
+  label?: string
 }
 
 /** Recorrido guardado de una ruta, para dibujarlo en el mapa. */
@@ -126,9 +131,20 @@ interface UnitMapProps {
 }
 
 function unitIcon(unit: MapUnit): L.DivIcon {
+  const style = unit.color ? ` style="background:${unit.color}"` : ''
+  if (unit.label) {
+    return L.divIcon({
+      className: '',
+      html:
+        `<div class="um-unit-wrap"><div class="um-unit um-unit--${unit.status}"${style}>${unit.unitNumber}</div>` +
+        `<div class="um-unit-label">${unit.label}</div></div>`,
+      iconSize: [72, 52],
+      iconAnchor: [36, 15],
+    })
+  }
   return L.divIcon({
     className: '',
-    html: `<div class="um-unit um-unit--${unit.status}">${unit.unitNumber}</div>`,
+    html: `<div class="um-unit um-unit--${unit.status}"${style}>${unit.unitNumber}</div>`,
     iconSize: [30, 30],
     iconAnchor: [15, 15],
   })

@@ -1,19 +1,23 @@
-// Unidad de prueba: un microbús simulado ("PRUEBA") que hace el
-// recorrido completo de una ruta SIN rol armado. Puro y sin Supabase,
-// para poder probarlo.
+// Unidades de prueba: un microbús simulado ("PRUEBA") POR RUTA que
+// hace el recorrido completo de su ruta SIN rol armado. Puro y sin
+// Supabase, para poder probarlo.
 //
 // El simulador actual solo mueve unidades del rol del día y Cesar llena
 // los roles a mano (hoy las hojas están vacías), así que no veía nada.
-// La unidad de prueba no necesita rol: elige una ruta y arranca desde
-// su base, avanza por el recorrido (el guardado de la ruta cuando
-// existe, si no el corredor recto), cruza las líneas de checada y
-// dispara avisos + checadas como una unidad real.
+// Las unidades de prueba no necesitan rol: "Probar recorrido" arranca
+// UNA por ruta (Cuautepec, Pedregal, Rincones y Jaltepec), cada una
+// desde CENTRAL por su propio recorrido (el guardado de su ruta cuando
+// existe, si no el corredor recto), cruza solo las líneas de su ruta y
+// dispara avisos + checadas como una unidad real. Cada una lleva el
+// color de su ruta (Cuautepec y Pedregal azul, Rincones gris, Jaltepec
+// naranja) y su nombre en los avisos, para no confundirlas entre sí ni
+// con las reales.
 //
 // Sus checadas NO se guardan en `checador_checkins`: esa tabla exige un
 // rol y un renglón reales (y crear un rol de prueba ensuciaría los roles
 // del día que Cesar llena a mano). Viven en la corrida, en memoria, y se
 // muestran en el Tablero como checadas de prueba, siempre con el nombre
-// PRUEBA para no confundirlas con las reales.
+// PRUEBA + la ruta para no confundirlas con las reales.
 
 import { classifyCheckin, deltaMinutes, expectedCheckinsForItem, haversineMeters, hhmm } from './checador'
 import type { CheckinStatus, Checkpoint, CheckpointTime, ExpectedCheckin, Role, RoleRound, RoundDeparture } from './checador'
@@ -22,6 +26,43 @@ import type { LatLng } from './gps'
 
 export const TEST_UNIT_ID = 'test-prueba'
 export const TEST_UNIT_NUMBER = 'PRUEBA'
+
+/** Color de la unidad de prueba por ruta (lo pidió el dueño):
+ *  Cuautepec y Pedregal azul, Rincones gris, Jaltepec naranja. */
+export const TEST_ROUTE_COLOR_BLUE = '#1d4ed8'
+export const TEST_ROUTE_COLOR_GRAY = '#6b7280'
+export const TEST_ROUTE_COLOR_ORANGE = '#ea580c'
+
+function normalizeRouteName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+}
+
+/** Color de la unidad de prueba de una ruta, por su NOMBRE (insensible
+ *  a mayúsculas y acentos). Una ruta desconocida queda azul. */
+export function testUnitColorForRoute(routeName: string): string {
+  const name = normalizeRouteName(routeName)
+  if (name === 'rincones') return TEST_ROUTE_COLOR_GRAY
+  if (name === 'jaltepec') return TEST_ROUTE_COLOR_ORANGE
+  return TEST_ROUTE_COLOR_BLUE
+}
+
+/** Id único de la unidad de prueba de una ruta (una por ruta, nunca
+ *  duplicadas): test-prueba-cuautepec, test-prueba-pedregal, ... */
+export function testUnitIdForRoute(routeName: string): string {
+  const slug = normalizeRouteName(routeName).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  return `test-prueba-${slug || 'ruta'}`
+}
+
+/** Nombre que llevan los avisos y checadas de la unidad de prueba de
+ *  una ruta: "PRUEBA CUAUTEPEC", "PRUEBA PEDREGAL", ... */
+export function testUnitDisplayName(routeName: string): string {
+  return `${TEST_UNIT_NUMBER} ${routeName.trim().toUpperCase()}`
+}
 
 /** Distancia al extremo del camino para dar por llegada (al destino) o
  *  por recorrido completo (de vuelta en la base). El simulador avanza
@@ -44,6 +85,10 @@ export interface TestCheckin {
 export interface TestRun {
   routeId: string
   routeName: string
+  /** Id único de ESTA unidad de prueba (una por ruta). */
+  unitId: string
+  /** Nombre en avisos y checadas ("PRUEBA CUAUTEPEC"). */
+  displayName: string
   /** Nombre de la base destino (ej. CUAUTEPEC). */
   destinationName: string
   checkpoints: Checkpoint[]
@@ -75,6 +120,8 @@ export function createTestRun(input: {
 }): TestRun {
   return {
     ...input,
+    unitId: testUnitIdForRoute(input.routeName),
+    displayName: testUnitDisplayName(input.routeName),
     leg: 'salida',
     salidaStartedAt: input.startedAt,
     retornoStartedAt: null,
@@ -101,8 +148,8 @@ function syntheticExpected(run: TestRun): ExpectedCheckin[] {
   }
   const rounds: RoleRound[] = [
     {
-      id: 'test-round',
-      item_id: TEST_UNIT_ID,
+      id: `test-round-${run.unitId}`,
+      item_id: run.unitId,
       round_index: 1,
       central_at: hhmm(run.salidaStartedAt),
       destination_at: run.retornoStartedAt ? hhmm(run.retornoStartedAt) : null,
@@ -125,9 +172,12 @@ function syntheticExpected(run: TestRun): ExpectedCheckin[] {
 }
 
 /** Revisa una posición de la unidad de prueba contra las checadas
- *  esperadas: si cruzó la línea de una checada aún sin registrar y esa
- *  checada tiene tiempo configurado, devuelve la checada de prueba con
- *  su aviso (siempre como PRUEBA); si no, null. Sin duplicados. */
+ *  esperadas de SU ruta: si cruzó la línea de una checada aún sin
+ *  registrar y esa checada tiene tiempo configurado, devuelve la
+ *  checada de prueba con su aviso (siempre como PRUEBA + su ruta);
+ *  si no, null. Sin duplicados. Cada corrida lleva su propio id de
+ *  unidad, así que dos rutas no se contaminan aunque crucen el mismo
+ *  punto. */
 export function testUnitCrossing(
   run: TestRun,
   prev: { lat: number; lng: number; at: Date } | null,
@@ -140,7 +190,7 @@ export function testUnitCrossing(
     lat: pos.lat,
     lng: pos.lng,
     at: pos.at,
-    itemId: TEST_UNIT_ID,
+    itemId: run.unitId,
     expected,
     doneKeys: run.doneKeys,
   })
@@ -148,14 +198,14 @@ export function testUnitCrossing(
   const delta = deltaMinutes(pending.expected.expectedAt, pending.crossedAt)
   const status = classifyCheckin(delta)
   const notice = formatCrossingNotice(
-    TEST_UNIT_NUMBER,
+    run.displayName,
     pending.expected.checkpoint.name,
     pending.crossedAt,
     pending.expected.expectedAt,
     pending.expected.departure,
   )
   const record: TestCheckin = {
-    id: `test-${pending.expected.checkpoint.id}-1`,
+    id: `test-${run.unitId}-${pending.expected.checkpoint.id}-1`,
     checkpointName: pending.expected.checkpoint.name,
     roundIndex: pending.expected.roundIndex,
     expectedAt: pending.expected.expectedAt,
@@ -165,7 +215,7 @@ export function testUnitCrossing(
     notice,
   }
   run.doneKeys.add(
-    crossingKey(TEST_UNIT_ID, pending.expected.checkpoint.id, pending.expected.roundIndex),
+    crossingKey(run.unitId, pending.expected.checkpoint.id, pending.expected.roundIndex),
   )
   run.checkins.push(record)
   return record
