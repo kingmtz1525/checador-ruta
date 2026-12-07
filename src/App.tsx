@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './lib/supabase'
+import { VAN_LOGO } from './assets/vanLogo'
 import { bootstrapLevel } from './lib/data'
 import { LEVEL_LABELS, type UserLevel } from './lib/checador'
 import Login from './pages/Login'
@@ -57,7 +58,9 @@ function Shell({ session, level }: { session: Session; level: UserLevel }) {
         >
           ☰
         </button>
-        <span className="appbar-logo">✓</span>
+        <span className="appbar-van">
+          <img src={VAN_LOGO} alt="Combi de la ruta" />
+        </span>
         <span className="appbar-title">Checador Ruta</span>
         <span className="level-chip">{LEVEL_LABELS[level]}</span>
         <span className="appbar-spacer" />

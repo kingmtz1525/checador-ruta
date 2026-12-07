@@ -1,5 +1,7 @@
 /* Checador Ruta — limpio, formal y con aire, como el POS y MIS FINANZAS.
-   Acento azul sobrio (#1d4ed8) sobre fondo neutro claro; títulos con serif. */
+   Colores de la combi: blanco, azul rey (#1d4ed8) y gris/plata, sin
+   colores brillantes; títulos con serif. La imagen de la combi va en
+   la cabecera y en el Login (src/assets/vanLogo.ts). */
 
 :root {
   --accent: #1d4ed8;
@@ -59,18 +61,25 @@ button { font: inherit; }
   background: var(--bg);
 }
 
-.appbar-logo {
+/* La combi en la cabecera: contenedor blanco redondeado con borde
+   plata; la imagen es ancha, así que manda la altura. */
+.appbar-van {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  height: 40px;
+  padding: 2px 6px;
   border-radius: 10px;
-  background: var(--accent);
-  color: #fff;
-  font-family: Georgia, serif;
-  font-weight: 700;
-  font-size: 1.25rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.appbar-van img {
+  height: 100%;
+  width: auto;
+  object-fit: contain;
+  display: block;
 }
 
 .appbar-title {
@@ -173,6 +182,12 @@ button { font: inherit; }
   box-shadow: var(--shadow);
 }
 
+/* Unidad de prueba en el Tablero: una sola fila compacta, sin texto
+   largo; la unidad se ve moverse en el mapa. */
+.test-card { padding: 0.8rem 1rem; }
+.test-card h3 { font-size: 1rem; margin-bottom: 0.6rem; }
+.test-card .row { gap: 0.5rem; }
+
 /* Pestañas de ruta estilo Excel (Roles): debajo del rol del día, fijas
    abajo de la pantalla para cambiar de ruta con un toque, sin pasar por
    ninguna lista intermedia. */
@@ -265,7 +280,7 @@ input:focus, select:focus, textarea:focus {
 }
 
 .btn-primary { background: var(--accent); color: #fff; }
-.btn-ghost { background: var(--card); border-color: var(--line); color: var(--ink); }
+.btn-ghost { background: var(--card); border-color: var(--line); color: var(--accent); }
 .btn-danger { background: #fff; border-color: var(--err); color: var(--err); }
 .btn:disabled { opacity: 0.55; cursor: default; }
 
@@ -289,19 +304,17 @@ input:focus, select:focus, textarea:focus {
 }
 
 .login-card { width: min(92vw, 400px); text-align: center; }
-.login-mark {
-  width: 64px;
-  height: 64px;
-  margin: 0 auto 0.6rem;
+
+/* La combi en el Login: ilustración de marca sobre fondo blanco. */
+.login-van {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  margin: 0 auto 0.8rem;
   border-radius: 16px;
-  background: var(--accent);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: Georgia, serif;
-  font-size: 2rem;
-  font-weight: 700;
+  border: 1px solid var(--line);
+  background: #fff;
 }
 
 .login-title { font-size: 1.5rem; }
@@ -391,24 +404,6 @@ button.chip { font: inherit; cursor: pointer; }
 .chip-special { background: #fef3c7; border-color: #fcd34d; color: #78350f; }
 .chip-muted { background: var(--bg); border-color: var(--line); color: var(--muted); }
 
-/* Tablero */
-.stats {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0.6rem;
-}
-
-.stat {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 0.8rem;
-  box-shadow: var(--shadow);
-}
-
-.stat-num { font-family: Georgia, serif; font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
-.stat-label { font-size: 0.85rem; color: var(--muted); }
-
 /* Checadas */
 .checkin-row {
   display: flex;
@@ -433,7 +428,6 @@ button.chip { font: inherit; cursor: pointer; }
 @media (min-width: 700px) {
   .overlay { align-items: center; }
   .modal { border-radius: 20px; }
-  .stats { grid-template-columns: repeat(4, 1fr); }
 }
 
 /* Tabla editable del rol (tipo hoja de cálculo): renglones = unidades,

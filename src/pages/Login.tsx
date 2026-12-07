@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
+import { VAN_LOGO } from '../assets/vanLogo'
 import { Button, Field } from '../ui/ui'
 
 export default function Login() {
@@ -23,7 +24,7 @@ export default function Login() {
   return (
     <div className="login-wrap">
       <div className="card login-card">
-        <div className="login-mark">✓</div>
+        <img className="login-van" src={VAN_LOGO} alt="Combi de la ruta" />
         <h1 className="login-title">Checador Ruta</h1>
         <p className="muted login-sub">Control de rutas, unidades, choferes y checadas</p>
         <form className="stack" onSubmit={submit}>
