@@ -22,6 +22,7 @@ import {
   type DocStatus,
 } from '../lib/fleet'
 import { orderRouteTabs } from '../lib/routeTabs'
+import { handleSheetFocus } from './sheetFocus'
 
 // ---------- Iconos (SVG de trazo, heredan el color) ----------
 
@@ -163,7 +164,7 @@ function BottomSheet({
   children: ReactNode
 }) {
   return (
-    <div className="sheet" role="dialog" aria-label={title}>
+    <div className="sheet" role="dialog" aria-label={title} onFocus={handleSheetFocus}>
       <div className="sheet-handle" aria-hidden="true" />
       <div className="sheet-head">
         <h2>{title}</h2>

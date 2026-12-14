@@ -35,7 +35,7 @@ import {
   fetchUnits,
   saveCheckpointAllDayTime,
   saveRoutePath,
-  updateBasePosition,
+  updateBaseGroup,
   updateCheckpoint,
   updateCheckpointLine,
   updateCheckpointOrders,
@@ -64,7 +64,12 @@ import {
   unitDayStatus,
 } from '../lib/crossing'
 import { findBaseExit, formatDepartureNotice } from '../lib/departures'
-import { buildMapBases, groupBasesByName, routeBaseCoords } from '../lib/mapBases'
+import {
+  buildMapBases,
+  groupBasesByName,
+  routeBaseCoords,
+  validateBaseRename,
+} from '../lib/mapBases'
 import { buildSimPath } from '../lib/routePaths'
 import { orderRouteTabs } from '../lib/routeTabs'
 import {
@@ -557,32 +562,48 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     pushNotice(`Punto ${checkpoint.name} quitado.`)
   }
 
-  /** Guardar la base en edición: posición (borrador) y radio en TODAS
-   *  las filas con ese nombre — CENTRAL es una sola aunque cada ruta
-   *  tenga su fila. */
-  async function handleSaveEditBase(radiusM: number) {
+  /** Guardar la base en edición: nombre (renombra TODAS las filas con
+   *  el nombre anterior — CENTRAL es una sola aunque cada ruta tenga
+   *  su fila), posición (borrador) y radio. Si el nombre nuevo ya es
+   *  de otra base, no guarda: fusionaría dos lugares en uno. */
+  async function handleSaveEditBase(input: { name: string; radiusM: number }) {
     if (!baseDraft) return
-    const group = groupBasesByName(basesState).find(
+    const groups = groupBasesByName(basesState)
+    const group = groups.find(
       (g) => g.name.trim().toUpperCase() === baseDraft.name.trim().toUpperCase(),
     )
     const ids = group?.baseIds ?? []
     if (ids.length === 0) {
       throw new Error('Esa base aún no está guardada: créala primero con "+ Base".')
     }
-    await Promise.all(
-      ids.map((id) => updateBasePosition(id, baseDraft.lat, baseDraft.lng, radiusM)),
+    const rename = validateBaseRename(
+      baseDraft.name,
+      input.name,
+      groups.map((g) => g.name),
     )
+    if (!rename.ok) throw new Error(rename.error)
+    await updateBaseGroup(ids, {
+      name: rename.name,
+      lat: baseDraft.lat,
+      lng: baseDraft.lng,
+      radiusM: input.radiusM,
+    })
     setBasesState((prev) =>
       prev.map((b) =>
         ids.includes(b.id)
-          ? { ...b, lat: baseDraft.lat, lng: baseDraft.lng, radius_m: radiusM }
+          ? {
+              ...b,
+              name: rename.name,
+              lat: baseDraft.lat,
+              lng: baseDraft.lng,
+              radius_m: input.radiusM,
+            }
           : b,
       ),
     )
-    const name = baseDraft.name
     setMapError(null)
     applyUi(closeTableroSheet(ui))
-    pushNotice(`Base ${name} guardada.`)
+    pushNotice(`Base ${rename.name} guardada.`)
   }
 
   /** Guardar el recorrido trazado: reemplaza el de la ruta del mapa
@@ -1280,7 +1301,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
             setBaseDraft({ name: sheet.name, lat: coords.lat, lng: coords.lng })
           }
           onClose={() => applyUi(closeTableroSheet(ui))}
-          onSave={({ radiusM }) => handleSaveEditBase(radiusM)}
+          onSave={(input) => handleSaveEditBase(input)}
         />
       )}
       {sheet?.kind === 'editar-checada' && editingCheckpoint && (

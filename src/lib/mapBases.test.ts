@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { haversineMeters } from './checador'
 import type { Base } from './checador'
 import { APPROX_CENTRAL, APPROX_CUAUTEPEC } from './gps'
-import { buildMapBases, groupBasesByName, resolveBaseRowCoord, routeBaseCoords, spreadDestinoApprox } from './mapBases'
+import {
+  buildMapBases,
+  groupBasesByName,
+  resolveBaseRowCoord,
+  routeBaseCoords,
+  spreadDestinoApprox,
+  validateBaseRename,
+} from './mapBases'
 
 function base(over: Partial<Base>): Base {
   return {
@@ -181,5 +188,46 @@ describe('buildMapBases (marcadores del Tablero)', () => {
     const list = buildMapBases(rows, [], { name: 'CENTRAL', lat: 20.1, lng: -98.4 })
     expect(list.find((b) => b.name === 'CENTRAL')).toMatchObject({ lat: 20.1, lng: -98.4 })
     expect(list.find((b) => b.name === 'CUAUTEPEC')).toMatchObject({ lat: 20.05, lng: -98.33 })
+  })
+})
+
+describe('validateBaseRename', () => {
+  const existing = ['CENTRAL', 'CUAUTEPEC', 'PEDREGAL']
+
+  it('nombre vacío o de puros espacios no se guarda', () => {
+    expect(validateBaseRename('CENTRAL', '', existing)).toEqual({
+      ok: false,
+      error: 'Escribe el nombre de la base',
+    })
+    expect(validateBaseRename('CENTRAL', '   ', existing).ok).toBe(false)
+  })
+
+  it('el mismo nombre es válido (sin renombrar)', () => {
+    expect(validateBaseRename('CENTRAL', 'CENTRAL', existing)).toEqual({
+      ok: true,
+      name: 'CENTRAL',
+    })
+  })
+
+  it('el mismo nombre con otra escritura es válido y guarda la nueva', () => {
+    expect(validateBaseRename('CENTRAL', '  Central  ', existing)).toEqual({
+      ok: true,
+      name: 'Central',
+    })
+  })
+
+  it('un nombre de otra base se rechaza para no fusionar lugares', () => {
+    expect(validateBaseRename('CENTRAL', 'CUAUTEPEC', existing)).toEqual({
+      ok: false,
+      error: 'Ya existe una base con ese nombre',
+    })
+    expect(validateBaseRename('CENTRAL', ' pedregal ', existing).ok).toBe(false)
+  })
+
+  it('un nombre nuevo libre es válido y se limpia', () => {
+    expect(validateBaseRename('CENTRAL', '  Base Central  ', existing)).toEqual({
+      ok: true,
+      name: 'Base Central',
+    })
   })
 })

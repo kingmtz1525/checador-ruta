@@ -18,6 +18,7 @@ import {
   checkpointOrderOptions,
   checkpointPosition,
 } from '../lib/checkpointOrder'
+import { handleSheetFocus } from './sheetFocus'
 
 /** Radios de geocerca que ofrece el selector de base. */
 export const BASE_RADIUS_OPTIONS = [30, 50, 100, 150]
@@ -32,7 +33,7 @@ function BottomSheet({
   children: ReactNode
 }) {
   return (
-    <div className="sheet" role="dialog" aria-label={title}>
+    <div className="sheet" role="dialog" aria-label={title} onFocus={handleSheetFocus}>
       <div className="sheet-handle" aria-hidden="true" />
       <div className="sheet-head">
         <h2>{title}</h2>
@@ -180,7 +181,7 @@ export function NuevaBaseSheet({
         </SheetField>
         <div className="sheet-row">
           <SheetField label="Coordenadas">
-            <input value={coordsLabel(point)} readOnly aria-readonly="true" />
+            <div className="sheet-coords-value">{coordsLabel(point)}</div>
           </SheetField>
           <SheetField label="Radio de geocerca">
             <RadiusSelect value={radiusM} onChange={setRadiusM} />
@@ -509,7 +510,7 @@ export function EditarChecadaSheet({
 // ---------- Editar base ----------
 
 export function EditarBaseSheet({
-  name,
+  name: initialName,
   draft,
   radiusM: initialRadiusM,
   onDraftChange,
@@ -523,33 +524,38 @@ export function EditarBaseSheet({
   radiusM: number
   onDraftChange: (coords: LatLng) => void
   onClose: () => void
-  onSave: (input: { radiusM: number }) => Promise<void>
+  onSave: (input: { name: string; radiusM: number }) => Promise<void>
 }) {
+  const [name, setName] = useState(initialName)
   const [radiusM, setRadiusM] = useState(initialRadiusM)
   const { busy, error, run } = useSheetSave()
   const coordsInputId = useId()
   const [coordsText, setCoordsText] = useState('')
   const [coordsInvalid, setCoordsInvalid] = useState(false)
+  const parsedCoords = parseGoogleMapsCoords(coordsText)
 
   function handleLocate() {
-    const parsed = parseGoogleMapsCoords(coordsText)
-    if (!parsed) {
+    if (!parsedCoords) {
       setCoordsInvalid(true)
       return
     }
     setCoordsInvalid(false)
-    onDraftChange(parsed)
+    onDraftChange(parsedCoords)
   }
 
   return (
     <BottomSheet title="Editar base" onClose={onClose}>
       <div className="sheet-form">
         <SheetField label="Nombre de la base">
-          <input value={name} readOnly aria-readonly="true" />
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Base Cuautepec"
+          />
         </SheetField>
         <div className="sheet-row">
           <SheetField label="Coordenadas">
-            <input value={coordsLabel(draft)} readOnly aria-readonly="true" />
+            <div className="sheet-coords-value">{coordsLabel(draft)}</div>
           </SheetField>
           <SheetField label="Radio de geocerca">
             <RadiusSelect value={radiusM} onChange={setRadiusM} />
@@ -573,7 +579,7 @@ export function EditarBaseSheet({
               type="button"
               className="btn btn-ghost"
               onClick={handleLocate}
-              disabled={!coordsText.trim()}
+              disabled={!parsedCoords}
             >
               Ubicar
             </button>
@@ -591,8 +597,9 @@ export function EditarBaseSheet({
         <SheetSave
           label="Guardar"
           busy={busy}
+          disabled={!name.trim()}
           error={error}
-          onSave={() => void run(() => onSave({ radiusM }))}
+          onSave={() => void run(() => onSave({ name: name.trim(), radiusM }))}
         />
         <button
           type="button"

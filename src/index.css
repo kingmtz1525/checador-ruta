@@ -1393,8 +1393,14 @@ button.chip { font: inherit; cursor: pointer; }
   z-index: 1000;
   width: 100%;
   max-width: 480px;
+  /* Con el teclado abierto el viewport se encoge
+     (interactive-widget=resizes-content) y el sheet también: el
+     formulario hace scroll interno y el campo enfocado se desplaza
+     a la vista (handleSheetFocus). */
   max-height: 78dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 1rem;
   background: var(--card);
   border: 1px solid var(--line);
   border-bottom: none;
@@ -1472,6 +1478,21 @@ button.chip { font: inherit; cursor: pointer; }
 .sheet input[readonly] {
   background: var(--bg);
   color: var(--muted);
+}
+
+/* Coordenadas actuales como texto, no como input: un input readonly
+   se enfoca al tocarlo pero no abre el teclado en Android y confunde
+   (parece que no se puede editar nada en el sheet). */
+.sheet-coords-value {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--bg);
+  color: var(--muted);
+  user-select: text;
 }
 
 .sheet-cta {

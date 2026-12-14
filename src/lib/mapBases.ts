@@ -175,3 +175,28 @@ export function buildMapBases(
     b.name === draft.name ? { ...b, lat: draft.lat, lng: draft.lng } : b,
   )
 }
+
+/** Resultado de validar el renombre de una base en el sheet de
+ *  edición: el nombre limpio a guardar, o el error a mostrar. */
+export type BaseRenameResult = { ok: true; name: string } | { ok: false; error: string }
+
+/** Valida el nombre nuevo de una base contra los nombres existentes.
+ *  Vacío no se guarda; el mismo nombre (aunque cambien mayúsculas o
+ *  espacios) es válido y se guarda con la escritura nueva; un nombre
+ *  que ya pertenece a OTRA base se rechaza para no fusionar dos
+ *  lugares por accidente (las filas con el mismo nombre son el mismo
+ *  lugar en el mapa). Puro, para probarlo. */
+export function validateBaseRename(
+  currentName: string,
+  newName: string,
+  existingNames: string[],
+): BaseRenameResult {
+  const name = newName.trim()
+  if (!name) return { ok: false, error: 'Escribe el nombre de la base' }
+  const key = name.toUpperCase()
+  const currentKey = currentName.trim().toUpperCase()
+  if (key !== currentKey && existingNames.some((n) => n.trim().toUpperCase() === key)) {
+    return { ok: false, error: 'Ya existe una base con ese nombre' }
+  }
+  return { ok: true, name }
+}

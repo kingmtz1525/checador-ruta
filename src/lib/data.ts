@@ -283,21 +283,24 @@ export async function updateBase(
   if (error) throw err(error)
 }
 
-/** Mueve una base en el mapa: guarda su lat/lng (lo usa el arrastre de
- *  bases en el Tablero; quien arrastra llama a esto por cada fila con
- *  ese nombre, porque CENTRAL es una sola aunque cada ruta tenga su
- *  fila). Con `radiusM` también guarda el radio de geocerca
- *  (migración 0007). */
-export async function updateBasePosition(
-  id: string,
-  lat: number,
-  lng: number,
-  radiusM?: number,
+/** Guarda el sheet "Editar base": nombre (renombra TODAS las filas del
+ *  lugar, CENTRAL es compartida entre rutas), posición y radio en una
+ *  sola actualización. El lado (central/destino) no se toca. Quien
+ *  llama valida antes el renombre (validateBaseRename) para no
+ *  fusionar el lugar con otra base que ya tenga ese nombre. */
+export async function updateBaseGroup(
+  ids: string[],
+  input: { name: string; lat: number; lng: number; radiusM: number },
 ) {
   const { error } = await supabase
     .from('checador_bases')
-    .update({ lat, lng, ...(radiusM !== undefined ? { radius_m: radiusM } : {}) })
-    .eq('id', id)
+    .update({
+      name: clean(input.name),
+      lat: input.lat,
+      lng: input.lng,
+      radius_m: input.radiusM,
+    })
+    .in('id', ids)
   if (error) throw err(error)
 }
 
