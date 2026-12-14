@@ -7,7 +7,12 @@
   height: 100%;
 }
 
+/* position + z-index 0 + overflow hidden: el interior de Leaflet
+   (panes 200-700, controles 1000) queda confinado en la caja del
+   mapa y nunca compite con los controles flotantes ni con el menú
+   lateral (ver escala z-index en index.css). */
 .unit-map {
+  position: relative;
   height: 100%;
   width: 100%;
   border: 1px solid var(--line);
@@ -231,7 +236,7 @@
 .map-full-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: 900;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;

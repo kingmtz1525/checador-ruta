@@ -1,7 +1,23 @@
 /* Checador Ruta — limpio, formal y con aire, como el POS y MIS FINANZAS.
    Colores de la combi: blanco, azul rey (#1d4ed8) y gris/plata, sin
    colores brillantes; títulos con serif. La imagen de la combi va en
-   la cabecera y en el Login (src/assets/vanLogo.ts). */
+   la cabecera y en el Login (src/assets/vanLogo.ts).
+
+   ESCALA Z-INDEX (de abajo hacia arriba; no inventar valores fuera):
+     0     mapa (.unit-map: el interior de Leaflet —panes 200-700 y
+           controles 1000— queda confinado en su caja)
+     2-4   celdas fijas de la tabla de roles
+     20    pestañas de ruta fijas (Roles)
+     590   aviso flotante del mapa (cruces y guardados)
+     600   controles flotantes del mapa (ruta, mapa completo, capas)
+     610/620 fondo y menú del selector de ruta (dentro del contexto
+           del control flotante que los contiene)
+     630   banner del modo activo y barra de trazo
+     800   modal genérico (.overlay)
+     900   overlay de mapa completo
+     1000  bottom sheets del Tablero (sobre el mapa completo)
+     3000  fondo oscuro del menú lateral
+     3001  menú lateral (drawer): la capa más alta, nada se ve encima */
 
 :root {
   --accent: #1d4ed8;
@@ -155,11 +171,24 @@ button { font: inherit; }
   padding: 0;
 }
 
+/* Menú lateral (drawer): fondo oscuro + panel deslizante en la capa
+   más alta (3000/3001), por encima de todo control del mapa, sheets
+   y mapa completo. Siempre montados; cerrado = invisible, sin
+   alcance táctil ni de teclado (visibility hidden). */
 .drawer-overlay {
   position: fixed;
   inset: 0;
-  background: rgb(0 0 0 / 0.45);
-  z-index: 60;
+  background: rgb(15 23 42 / 0.5);
+  z-index: 3000;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s ease, visibility 0s linear 0.25s;
+}
+
+.drawer-overlay--open {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.25s ease;
 }
 
 .drawer {
@@ -167,15 +196,23 @@ button { font: inherit; }
   top: 0;
   left: 0;
   bottom: 0;
-  width: min(82vw, 320px);
+  width: min(85vw, 288px);
   background: var(--card);
-  z-index: 61;
+  z-index: 3001;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.9rem;
-  overflow-y: auto;
-  box-shadow: 0 0 24px rgb(0 0 0 / 0.2);
+  border-radius: 0 18px 18px 0;
+  box-shadow: 10px 0 36px rgb(15 23 42 / 0.32);
+  overflow: hidden;
+  transform: translateX(-105%);
+  visibility: hidden;
+  transition: transform 0.28s ease, visibility 0s linear 0.28s;
+}
+
+.drawer--open {
+  transform: translateX(0);
+  visibility: visible;
+  transition: transform 0.28s ease;
 }
 
 .drawer-head {
@@ -183,29 +220,140 @@ button { font: inherit; }
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
-  padding-bottom: 0.6rem;
-  margin-bottom: 0.4rem;
+  padding: calc(env(safe-area-inset-top) + 0.9rem) 0.9rem 0.8rem 1.1rem;
   border-bottom: 1px solid var(--line);
 }
 
-.drawer .nav-link { display: block; }
+.drawer-heading {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  min-width: 0;
+}
 
-.nav-link {
+.drawer-title {
+  font-family: Georgia, serif;
+  font-weight: 700;
+  font-size: 1.15rem;
+  letter-spacing: 0.02em;
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+
+.drawer-subtitle {
+  font-size: 0.74rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.drawer-x {
   flex-shrink: 0;
-  padding: 0.5rem 0.8rem;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--card);
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font-size: 1.45rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* Lista de navegación: crece y desplaza por dentro, lista para
+   agregar módulos sin tocar el encabezado ni el pie. */
+.drawer-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.8rem 0.7rem;
+}
+
+.drawer-item {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 48px;
+  padding: 0.55rem 0.8rem;
+  border-radius: 12px;
   color: var(--ink);
   text-decoration: none;
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
 }
 
-.nav-link-on {
+.drawer-item svg {
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.drawer-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sección activa: azul institucional con texto blanco. */
+.drawer-item--on {
   background: var(--accent);
-  border-color: var(--accent);
   color: #fff;
+}
+
+.drawer-item--on svg { color: #fff; }
+
+/* Sección futura: gris suave, no tocable, con su pastilla. */
+.drawer-item--disabled {
+  color: #9aa5b1;
+  cursor: default;
+}
+
+.drawer-item--disabled svg { color: #b6c0cc; }
+
+.drawer-tag {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.drawer-foot {
+  padding: 0.8rem 0.7rem calc(0.8rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+.drawer-signout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.drawer-signout svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
 }
 
 .content {
@@ -548,7 +696,7 @@ input:focus, select:focus, textarea:focus {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  z-index: 50;
+  z-index: 800;
 }
 
 .modal {
@@ -1061,7 +1209,7 @@ button.chip { font: inherit; cursor: pointer; }
   top: 96px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 600;
+  z-index: 630;
   display: flex;
   align-items: center;
   gap: 0.7rem;
@@ -1101,7 +1249,7 @@ button.chip { font: inherit; cursor: pointer; }
   bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 600;
+  z-index: 630;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1242,7 +1390,7 @@ button.chip { font: inherit; cursor: pointer; }
   left: 50%;
   bottom: 0;
   transform: translateX(-50%);
-  z-index: 120;
+  z-index: 1000;
   width: 100%;
   max-width: 480px;
   max-height: 78dvh;
