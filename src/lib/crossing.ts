@@ -272,9 +272,10 @@ export function formatCrossingNotice(
   actual: Date,
   expected: Date,
   departure?: { baseName: string; at: Date } | null,
+  toleranceMin?: number,
 ): string {
   const delta = deltaMinutes(expected, actual)
-  const status = classifyCheckin(delta)
+  const status = classifyCheckin(delta, toleranceMin)
   const when = timeLabel(actual.toISOString())
   if (!departure) {
     if (status === 'a_tiempo') {
@@ -295,9 +296,15 @@ export function formatCrossingNotice(
   return `Unidad ${unitNumber} salió de ${departure.baseName} ${timeLabel(departure.at.toISOString())}, cruzó ${checkpointName} a las ${when} — ${elapsed} min, ${statusText}`
 }
 
-/** Etiqueta corta de la diferencia, para el mapa y el feed. */
-export function crossingDeltaLabel(expected: Date, actual: Date): string {
-  return deltaLabel(deltaMinutes(expected, actual))
+/** Etiqueta corta de la diferencia, para el mapa y el feed. La
+ *  tolerancia es la del punto de checada (migración 0007); sin ella,
+ *  la de siempre (±3). */
+export function crossingDeltaLabel(
+  expected: Date,
+  actual: Date,
+  toleranceMin?: number,
+): string {
+  return deltaLabel(deltaMinutes(expected, actual), toleranceMin)
 }
 
 /** Estado del día de una unidad según sus checadas: basta un retraso

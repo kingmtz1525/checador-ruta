@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './lib/supabase'
 import { VAN_LOGO } from './assets/vanLogo'
 import { bootstrapLevel } from './lib/data'
-import { LEVEL_LABELS, type UserLevel } from './lib/checador'
+import { LEVEL_LABELS, shortDateLabel, type UserLevel } from './lib/checador'
 import Login from './pages/Login'
 import RecoverPassword from './pages/RecoverPassword'
 import Home from './pages/Home'
@@ -32,11 +32,29 @@ function navFor(_level: UserLevel): NavItem[] {
   return [{ to: '/tablero', label: 'Tablero' }]
 }
 
+/** Título de la cabecera según la ruta (1 sola línea compacta). */
+const ROUTE_TITLES: Record<string, string> = {
+  '/tablero': 'Tablero de hoy',
+  '/roles': 'Roles',
+  '/checadas': 'Checadas de hoy',
+  '/rutas': 'Rutas y checadas',
+  '/tiempos': 'Tiempos de checada',
+  '/modo-chofer': 'Modo chofer',
+  '/reportes': 'Reportes',
+  '/permisos': 'Permisos',
+  '/taller': 'Taller',
+  '/unidades': 'Unidades y datos',
+  '/checadores': 'Checadores',
+}
+
 function Shell({ session, level }: { session: Session; level: UserLevel }) {
   const userId = session.user.id
   const isOwner = level === 'dueno'
   const nav = navFor(level)
   const [menuOpen, setMenuOpen] = useState(false)
+  const { pathname } = useLocation()
+  const isTablero = pathname === '/tablero' || pathname === '/'
+  const headerTitle = ROUTE_TITLES[pathname] ?? 'Checador Ruta'
 
   useEffect(() => {
     if (!menuOpen) return
@@ -48,7 +66,7 @@ function Shell({ session, level }: { session: Session; level: UserLevel }) {
   }, [menuOpen])
 
   return (
-    <div className="app">
+    <div className={`app${isTablero ? ' app--tablero' : ''}`}>
       <header className="appbar">
         <button
           type="button"
@@ -62,10 +80,16 @@ function Shell({ session, level }: { session: Session; level: UserLevel }) {
         <span className="appbar-van">
           <img src={VAN_LOGO} alt="Combi de la ruta" />
         </span>
-        <span className="appbar-title">Checador Ruta</span>
+        <span className="appbar-heading">
+          <span className="appbar-title">{headerTitle}</span>
+          {isTablero && <span className="appbar-subtitle">{shortDateLabel()}</span>}
+        </span>
         <span className="level-chip">{LEVEL_LABELS[level]}</span>
-        <span className="appbar-spacer" />
-        <button type="button" className="link" onClick={() => void supabase.auth.signOut()}>
+        <button
+          type="button"
+          className="appbar-exit"
+          onClick={() => void supabase.auth.signOut()}
+        >
           Salir
         </button>
       </header>

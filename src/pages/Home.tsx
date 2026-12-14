@@ -1,12 +1,27 @@
+// Tablero de hoy (vista compacta): header en App.tsx, barra de
+// acciones en 1 fila (solo dueño), mapa protagonista con controles
+// flotantes, barra de simulación y leyenda en 1 fila. Todo cabe en una
+// sola vista móvil sin scroll.
+//
+// UN solo estado activo (src/lib/tableroState.ts): un modo de mapa
+// (+ Base / + Checada / Trazar ruta) o UN bottom sheet abierto, o nada.
+// Los sheets nacen ocultos y se abren al tocar el mapa en un modo o al
+// tocar una base/checada en estado limpio; X/guardar/cancelar vuelve
+// al estado limpio.
+
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Field } from '../ui/ui'
 import UnitMap from '../components/UnitMap'
 import type { MapBase, MapCheckpoint, MapUnit } from '../components/UnitMap'
+import {
+  EditarBaseSheet,
+  EditarChecadaSheet,
+  NuevaBaseSheet,
+  NuevaChecadaSheet,
+} from '../components/TableroSheets'
 import {
   addBase,
   addCheckpoint,
   deleteCheckpoint,
-  deleteRoutePath,
   fetchAllBases,
   fetchAllCheckpointTimes,
   fetchAllCheckpoints,
@@ -18,40 +33,62 @@ import {
   fetchRolesByDate,
   fetchRoutes,
   fetchUnits,
+  saveCheckpointAllDayTime,
   saveRoutePath,
   updateBasePosition,
+  updateCheckpoint,
   updateCheckpointLine,
+  updateCheckpointOrders,
   updateCheckpointPosition,
 } from '../lib/data'
 import { timeLabel, todayLocal } from '../lib/checador'
-import type { Base, BaseSide, Checkin, Checkpoint, CheckpointDirection, CheckpointTime, Role, RoleItem, RoleRound, Route, UserLevel } from '../lib/checador'
-import {
-  APPROX_CENTRAL,
-  SimulatedProvider,
-  resolveCheckpointCoord,
-} from '../lib/gps'
+import type {
+  Base,
+  BaseSide,
+  Checkin,
+  Checkpoint,
+  CheckpointDirection,
+  CheckpointTime,
+  Role,
+  RoleItem,
+  RoleRound,
+  Route,
+  UserLevel,
+} from '../lib/checador'
+import { APPROX_CENTRAL, SimulatedProvider, resolveCheckpointCoord } from '../lib/gps'
 import type { LatLng, UnitPosition } from '../lib/gps'
-import { CrossingDedup, DEFAULT_LINE_BEARING_DEG, DEFAULT_LINE_LENGTH_M, unitDayStatus } from '../lib/crossing'
-import { findBaseExit, formatDepartureNotice } from '../lib/departures'
-import { groupBasesByName, routeBaseCoords } from '../lib/mapBases'
 import {
-  IDLE_BASE_EDIT,
-  applyDraftToBases,
-  baseEditSavePayload,
-  cancelBaseEdit,
-  selectBase,
-  setBaseDraftFromCoords,
-  startBaseEditing,
-  updateBaseDraft,
-} from '../lib/baseEdit'
-import type { BaseEditState } from '../lib/baseEdit'
+  CrossingDedup,
+  DEFAULT_LINE_BEARING_DEG,
+  DEFAULT_LINE_LENGTH_M,
+  unitDayStatus,
+} from '../lib/crossing'
+import { findBaseExit, formatDepartureNotice } from '../lib/departures'
+import { buildMapBases, groupBasesByName, routeBaseCoords } from '../lib/mapBases'
 import { buildSimPath } from '../lib/routePaths'
 import { orderRouteTabs } from '../lib/routeTabs'
-import { TEST_UNIT_NUMBER, createTestRun, testUnitColorForRoute, testUnitCrossing, testUnitLegEvent } from '../lib/testUnit'
+import {
+  TEST_UNIT_NUMBER,
+  createTestRun,
+  testRunSummary,
+  testUnitColorForRoute,
+  testUnitCrossing,
+  testUnitLegEvent,
+} from '../lib/testUnit'
 import type { TestRun } from '../lib/testUnit'
 import { toMapCheckpoint } from '../lib/mapCheckpoints'
-import { loadMapLayer, saveMapLayer } from '../lib/mapLayers'
+import { MAP_LAYERS, loadMapLayer, saveMapLayer } from '../lib/mapLayers'
 import type { MapLayerId } from '../lib/mapLayers'
+import {
+  IDLE_TABLERO,
+  canOpenEditSheet,
+  cancelTableroMode,
+  closeTableroSheet,
+  openTableroSheet,
+  toggleTableroMode,
+} from '../lib/tableroState'
+import type { TableroMode, TableroUiState } from '../lib/tableroState'
+import { changedAssignments, insertionRenumber, moveRenumber } from '../lib/checkpointOrder'
 
 /** Una unidad del rol del día, con todo lo necesario para seguirla en el
  *  mapa y detectar sus cruces. Las checadas llevan lat/lng resueltos
@@ -81,6 +118,60 @@ interface MapPosition {
   at: Date
 }
 
+// Iconos SVG de la barra de acciones y la simulación (trazo azul).
+function PinIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 21s-7-5.6-7-11a7 7 0 1 1 14 0c0 5.4-7 11-7 11z" />
+      <circle cx="12" cy="10" r="2.6" />
+    </svg>
+  )
+}
+
+function FlagIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 21V4" />
+      <path d="M5 4h12l-2.5 4L17 12H5" />
+    </svg>
+  )
+}
+
+function RouteIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="5" cy="19" r="2.4" />
+      <circle cx="19" cy="5" r="2.4" />
+      <path d="M5 16.5C5 10 19 14 19 7.5" strokeDasharray="3 3" />
+    </svg>
+  )
+}
+
+function PlayIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M8 5v14l11-7z" />
+    </svg>
+  )
+}
+
+function PauseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="6" y="5" width="4" height="14" rx="1" />
+      <rect x="14" y="5" width="4" height="14" rx="1" />
+    </svg>
+  )
+}
+
+function StopIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="6" y="6" width="12" height="12" rx="1.5" />
+    </svg>
+  )
+}
+
 export default function Home({ userId, level }: { userId: string; level: UserLevel }) {
   const isOwner = level === 'dueno'
   const [routeNames, setRouteNames] = useState<Map<string, string>>(new Map())
@@ -95,24 +186,16 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   const [positions, setPositions] = useState<Map<string, MapPosition>>(new Map())
   const [notices, setNotices] = useState<Notice[]>([])
   const [mapError, setMapError] = useState<string | null>(null)
-  // Agregar punto desde el mapa (solo el dueño): se toca el mapa para
-  // ubicarlo y luego se confirma con nombre, ruta y sentido.
-  const [placing, setPlacing] = useState(false)
-  const [pendingPoint, setPendingPoint] = useState<LatLng | null>(null)
-  const [newCpName, setNewCpName] = useState('')
-  const [newCpRouteId, setNewCpRouteId] = useState('')
-  const [newCpDirection, setNewCpDirection] = useState<CheckpointDirection>('salida')
-  // Agregar base desde el mapa (solo el dueño): igual que el punto, se
-  // toca el mapa para ubicarla y luego se confirma con nombre, ruta y
-  // extremo. Los modos de "agregar" son excluyentes.
-  const [placingBase, setPlacingBase] = useState(false)
-  const [pendingBasePoint, setPendingBasePoint] = useState<LatLng | null>(null)
-  const [newBaseName, setNewBaseName] = useState('')
-  const [newBaseRouteId, setNewBaseRouteId] = useState('')
-  const [newBaseSide, setNewBaseSide] = useState<BaseSide>('central')
-  /** Mapa completo (pantalla especial) y edición de bases. */
+
+  // UN solo estado activo: modo de mapa o bottom sheet o nada.
+  const [ui, setUi] = useState<TableroUiState>(IDLE_TABLERO)
+  /** Borrador de la base cuyo sheet de edición está abierto: posición
+   *  en pantalla (arrastrada o ubicada), sin guardar todavía. */
+  const [baseDraft, setBaseDraft] = useState<{ name: string; lat: number; lng: number } | null>(
+    null,
+  )
   const [fullMapOpen, setFullMapOpen] = useState(false)
-  const [baseEdit, setBaseEdit] = useState<BaseEditState>(IDLE_BASE_EDIT)
+  const [routeMenuOpen, setRouteMenuOpen] = useState(false)
   /** Capa del mapa: una sola fuente de verdad para el mapa normal y
    *  el completo (se recuerda en localStorage). */
   const [mapLayerId, setMapLayerId] = useState<MapLayerId>(() => loadMapLayer())
@@ -126,9 +209,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   const liveDataRef = useRef({ tracked: [] as TrackedUnit[], dedup: new CrossingDedup() })
   // Bases de todas las rutas (para el mapa).
   const [basesState, setBasesState] = useState<Base[]>([])
-  const routeBaseCoordsRef = useRef(
-    new Map<string, ReturnType<typeof routeBaseCoords>>(),
-  )
+  const routeBaseCoordsRef = useRef(new Map<string, ReturnType<typeof routeBaseCoords>>())
   const basesByIdRef = useRef(new Map<string, Base>())
 
   useEffect(() => {
@@ -136,7 +217,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   }, [tracked])
 
   // Bases por ruta con su coordenada efectiva (guardada o aproximada):
-  // la salida por GPS se detecta contra ellas.
+  // la salida por GPS se detecta contra ellas (con su radio).
   useEffect(() => {
     const map = new Map<string, ReturnType<typeof routeBaseCoords>>()
     for (const r of allRoutes) {
@@ -147,14 +228,11 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   }, [basesState, allRoutes])
 
   // Recorridos guardados por ruta (polilíneas del mapa) y ruta
-  // seleccionada en el mapa: es la que se marca, la que se resalta y la
-  // que corre la unidad de prueba.
+  // seleccionada en el mapa: es la que se resalta y la que se traza.
   const [pathsByRoute, setPathsByRoute] = useState<Map<string, LatLng[]>>(new Map())
   const pathsByRouteRef = useRef(new Map<string, LatLng[]>())
   const [mapRouteId, setMapRouteId] = useState('')
-  // Marcar recorrido (solo el dueño): tocar el mapa agrega puntos de
-  // paso; se arrastran para moverlos y se guardan para la ruta.
-  const [markingPath, setMarkingPath] = useState(false)
+  // Borrador del recorrido que se está trazando.
   const [draftPath, setDraftPath] = useState<LatLng[]>([])
   // Unidades de prueba (microbuses simulados PRUEBA, sin rol armado):
   // UNA POR RUTA, cada una con su propio color y corrida. El proveedor
@@ -176,12 +254,23 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     setTestRuns([...testRunsRef.current.values()])
   }
 
+  function pushNotice(text: string, late = false) {
+    setNotices((prev) =>
+      [{ id: `n-${Date.now()}-${Math.random()}`, text, at: new Date(), late }, ...prev].slice(
+        0,
+        20,
+      ),
+    )
+  }
+
   useEffect(() => {
     pathsByRouteRef.current = pathsByRoute
   }, [pathsByRoute])
 
   useEffect(() => {
-    if (!mapRouteId && allRoutes.length > 0) setMapRouteId(allRoutes[0].id)
+    if (!mapRouteId && allRoutes.length > 0) {
+      setMapRouteId(orderRouteTabs(allRoutes)[0].id)
+    }
   }, [allRoutes, mapRouteId])
 
   // Escape cierra el mapa completo.
@@ -193,13 +282,6 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [fullMapOpen])
-
-  // Al entrar en un modo de agregar (punto / base / recorrido) se
-  // cierra el diálogo de edición de bases, para que no se encime con
-  // el aviso del modo.
-  useEffect(() => {
-    if (placing || placingBase || markingPath) setBaseEdit(IDLE_BASE_EDIT)
-  }, [placing, placingBase, markingPath])
 
   useEffect(() => {
     let alive = true
@@ -300,111 +382,249 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     }
   }, [userId])
 
-  /** Vuelve a cargar los puntos de todas las rutas (tras agregar o
-   *  quitar uno). */
+  /** Vuelve a cargar los puntos de todas las rutas (tras agregar, editar
+   *  o quitar uno). */
   async function reloadCheckpoints() {
     const allCps = await fetchAllCheckpoints(allRoutes.map((x) => x.id))
     setCheckpointsState(allCps)
   }
 
-  /** Vuelve a cargar las bases de todas las rutas (tras agregar una o
-   *  moverla en el mapa). */
+  /** Vuelve a cargar las bases de todas las rutas (tras agregar una). */
   async function reloadBases() {
     const allBases = await fetchAllBases(allRoutes.map((x) => x.id))
     setBasesState(allBases)
   }
 
-  async function handleCreateCheckpoint() {
-    if (!pendingPoint || !newCpName.trim() || !newCpRouteId) return
-    try {
-      const created = await addCheckpoint({
-        routeId: newCpRouteId,
-        name: newCpName,
-        orderIndex: checkpointsState.filter((c) => c.route_id === newCpRouteId).length,
-        direction: newCpDirection,
-        lat: String(pendingPoint.lat),
-        lng: String(pendingPoint.lng),
-        bearingDeg: DEFAULT_LINE_BEARING_DEG,
-        lineLengthM: DEFAULT_LINE_LENGTH_M,
-      })
-      await reloadCheckpoints()
-      setPlacing(false)
-      setPendingPoint(null)
-      setNewCpName('')
-      setMapError(null)
-      setNotices((prev) =>
-        [
-          {
-            id: `add-${created.id}`,
-            text: `Punto ${created.name} creado — ya se ve en el mapa.`,
-            at: new Date(),
-            late: false,
-          },
-          ...prev,
-        ].slice(0, 20),
-      )
-    } catch (e) {
-      setMapError(e instanceof Error ? e.message : 'No se pudo crear el punto')
+  /** Vuelve a cargar los recorridos guardados de todas las rutas. */
+  async function reloadPaths() {
+    const allPaths = await fetchAllRoutePaths(allRoutes.map((x) => x.id))
+    setPathsByRoute(allPaths)
+  }
+
+  // ---------- Estado único: modos y sheets ----------
+
+  /** Aplica un estado nuevo limpiando lo que ya no aplica: el borrador
+   *  de base solo vive con su sheet abierto y el borrador de recorrido
+   *  solo en modo trazo. */
+  function applyUi(next: TableroUiState) {
+    if (next.sheet?.kind !== 'editar-base') setBaseDraft(null)
+    if (next.mode !== 'trace') setDraftPath([])
+    setUi(next)
+  }
+
+  /** Botón de la barra de acciones: activa su modo o lo cancela si ya
+   *  estaba activo. Entrar a trazar carga el recorrido guardado de la
+   *  ruta del mapa para editarlo. */
+  function handleAction(mode: Exclude<TableroMode, 'none'>) {
+    if (!isOwner) return
+    if (mode === 'trace' && ui.mode !== 'trace') {
+      if (!mapRouteId) return
+      setBaseDraft(null)
+      setDraftPath([...(pathsByRoute.get(mapRouteId) ?? [])])
+      setUi({ mode: 'trace', sheet: null })
+      return
+    }
+    applyUi(toggleTableroMode(ui, mode))
+  }
+
+  /** Tocar el mapa en un modo: + Base / + Checada abren su sheet con
+   *  el punto tocado; trazar agrega un punto del recorrido. */
+  function handleMapClick(lat: number, lng: number) {
+    if (ui.mode === 'add-base') {
+      applyUi(openTableroSheet(ui, { kind: 'nueva-base', point: { lat, lng } }))
+    } else if (ui.mode === 'add-checkpoint') {
+      applyUi(openTableroSheet(ui, { kind: 'nueva-checada', point: { lat, lng } }))
+    } else if (ui.mode === 'trace') {
+      setDraftPath((prev) => [...prev, { lat, lng }])
     }
   }
 
-  /** Crear una base tocando el mapa (solo el dueño): nace con las
-   *  coordenadas del punto tocado, así que ya se ve en su lugar real.
-   *  Las bases con el mismo nombre son el mismo lugar en el mapa. */
-  async function handleCreateBase() {
-    if (!pendingBasePoint || !newBaseName.trim() || !newBaseRouteId) return
-    try {
-      await addBase(
-        newBaseRouteId,
-        newBaseName,
-        newBaseSide,
-        String(pendingBasePoint.lat),
-        String(pendingBasePoint.lng),
-      )
-      await reloadBases()
-      setPlacingBase(false)
-      setPendingBasePoint(null)
-      setNewBaseName('')
-      setMapError(null)
-      setNotices((prev) => [
-        {
-          id: `base-add-${Date.now()}`,
-          text: `Base ${newBaseName.trim()} creada — ya se ve en el mapa.`,
-          at: new Date(),
-          late: false,
-        },
-        ...prev,
-      ].slice(0, 20))
-    } catch (e) {
-      setMapError(e instanceof Error ? e.message : 'No se pudo crear la base')
-    }
+  /** Cambiar la ruta del mapa: resalta su recorrido. Si se estaba
+   *  trazando, el trazo se cancela (el borrador era de la otra ruta);
+   *  si un sheet estaba abierto, se cierra (era de la ruta anterior). */
+  function handleRouteChange(routeId: string) {
+    setMapRouteId(routeId)
+    setRouteMenuOpen(false)
+    if (ui.mode === 'trace' || ui.sheet !== null) applyUi(IDLE_TABLERO)
   }
 
-  async function handleDeleteCheckpoint(checkpointId: string, name: string) {
+  /** Nombre de la base de origen de un sentido, para "#1 — después de
+   *  X": CENTRAL en salida, la base destino en retorno. */
+  function originNameFor(routeId: string, direction: CheckpointDirection): string {
+    const side: BaseSide = direction === 'salida' ? 'central' : 'destino'
+    const base = basesState.find((b) => b.route_id === routeId && b.side === side)
+    if (base) return base.name
+    return direction === 'salida' ? 'CENTRAL' : (routeNames.get(routeId) ?? 'destino')
+  }
+
+  // ---------- Guardar desde los sheets ----------
+
+  async function handleSaveNewBase(
+    point: LatLng,
+    input: { name: string; routeId: string; radiusM: number },
+  ) {
+    const side: BaseSide = input.name.trim().toUpperCase() === 'CENTRAL' ? 'central' : 'destino'
+    await addBase(
+      input.routeId,
+      input.name,
+      side,
+      String(point.lat),
+      String(point.lng),
+      input.radiusM,
+    )
+    await reloadBases()
+    setMapError(null)
+    applyUi(closeTableroSheet(ui))
+    pushNotice(`Base ${input.name} creada — ya se ve en el mapa.`)
+  }
+
+  async function handleSaveNewCheckpoint(
+    point: LatLng,
+    input: {
+      name: string
+      direction: CheckpointDirection
+      order: number
+      minutes: number | null
+      toleranceMin: number
+    },
+  ) {
+    const sameDirection = checkpointsState.filter(
+      (c) => c.route_id === mapRouteId && c.direction === input.direction,
+    )
+    const created = await addCheckpoint({
+      routeId: mapRouteId,
+      name: input.name,
+      orderIndex: input.order,
+      direction: input.direction,
+      lat: String(point.lat),
+      lng: String(point.lng),
+      bearingDeg: DEFAULT_LINE_BEARING_DEG,
+      lineLengthM: DEFAULT_LINE_LENGTH_M,
+      toleranceMin: input.toleranceMin,
+    })
+    const changed = changedAssignments(sameDirection, insertionRenumber(sameDirection, input.order))
+    if (changed.length > 0) await updateCheckpointOrders(changed)
+    if (input.minutes !== null) await saveCheckpointAllDayTime(created.id, input.minutes)
+    await reloadCheckpoints()
+    setMapError(null)
+    applyUi(closeTableroSheet(ui))
+    pushNotice(`Punto ${created.name} creado — ya se ve en el mapa.`)
+  }
+
+  async function handleSaveEditCheckpoint(
+    checkpoint: Checkpoint,
+    input: {
+      name: string
+      order: number
+      minutes: number | null | 'keep'
+      toleranceMin: number
+    },
+  ) {
+    await updateCheckpoint(checkpoint.id, {
+      name: input.name,
+      toleranceMin: input.toleranceMin,
+    })
+    const sameDirection = checkpointsState.filter(
+      (c) => c.route_id === checkpoint.route_id && c.direction === checkpoint.direction,
+    )
+    const changed = changedAssignments(
+      sameDirection,
+      moveRenumber(sameDirection, checkpoint.id, input.order),
+    )
+    if (changed.length > 0) await updateCheckpointOrders(changed)
+    if (input.minutes !== 'keep') {
+      await saveCheckpointAllDayTime(checkpoint.id, input.minutes)
+    }
+    await reloadCheckpoints()
+    setMapError(null)
+    applyUi(closeTableroSheet(ui))
+    pushNotice(`Punto ${input.name} guardado.`)
+  }
+
+  async function handleDeleteCheckpoint(checkpoint: Checkpoint) {
     if (
       !window.confirm(
-        `¿Quitar el punto ${name}? Sus tiempos por banda se borran con él.`,
+        `¿Quitar el punto ${checkpoint.name}? Sus tiempos por banda se borran con él.`,
       )
     )
       return
+    // Si ya tiene checadas registradas, deleteCheckpoint lanza el
+    // mensaje de bloqueo y el sheet se queda abierto mostrándolo.
+    await deleteCheckpoint(checkpoint.id, checkpoint.name)
+    await reloadCheckpoints()
+    setMapError(null)
+    applyUi(closeTableroSheet(ui))
+    pushNotice(`Punto ${checkpoint.name} quitado.`)
+  }
+
+  /** Guardar la base en edición: posición (borrador) y radio en TODAS
+   *  las filas con ese nombre — CENTRAL es una sola aunque cada ruta
+   *  tenga su fila. */
+  async function handleSaveEditBase(radiusM: number) {
+    if (!baseDraft) return
+    const group = groupBasesByName(basesState).find(
+      (g) => g.name.trim().toUpperCase() === baseDraft.name.trim().toUpperCase(),
+    )
+    const ids = group?.baseIds ?? []
+    if (ids.length === 0) {
+      throw new Error('Esa base aún no está guardada: créala primero con "+ Base".')
+    }
+    await Promise.all(
+      ids.map((id) => updateBasePosition(id, baseDraft.lat, baseDraft.lng, radiusM)),
+    )
+    setBasesState((prev) =>
+      prev.map((b) =>
+        ids.includes(b.id)
+          ? { ...b, lat: baseDraft.lat, lng: baseDraft.lng, radius_m: radiusM }
+          : b,
+      ),
+    )
+    const name = baseDraft.name
+    setMapError(null)
+    applyUi(closeTableroSheet(ui))
+    pushNotice(`Base ${name} guardada.`)
+  }
+
+  /** Guardar el recorrido trazado: reemplaza el de la ruta del mapa
+   *  (con 0 puntos, lo borra). */
+  async function handleSavePath() {
+    if (!mapRouteId) return
     try {
-      await deleteCheckpoint(checkpointId, name)
-      await reloadCheckpoints()
+      await saveRoutePath(mapRouteId, draftPath)
+      await reloadPaths()
+      const routeName = routeNames.get(mapRouteId) ?? 'ruta'
+      const count = draftPath.length
       setMapError(null)
-      setNotices((prev) =>
-        [
-          {
-            id: `del-${checkpointId}-${Date.now()}`,
-            text: `Punto ${name} quitado.`,
-            at: new Date(),
-            late: false,
-          },
-          ...prev,
-        ].slice(0, 20),
+      applyUi(IDLE_TABLERO)
+      pushNotice(
+        count === 0
+          ? `Recorrido de ${routeName} borrado.`
+          : `Recorrido de ${routeName} guardado con ${count} punto${count === 1 ? '' : 's'}.`,
       )
     } catch (e) {
-      setMapError(e instanceof Error ? e.message : 'No se pudo quitar el punto')
+      setMapError(e instanceof Error ? e.message : 'No se pudo guardar el recorrido')
     }
+  }
+
+  // ---------- Tocar marcadores (solo dueño, estado limpio) ----------
+
+  function handleBaseClick(name: string) {
+    if (!isOwner || !canOpenEditSheet(ui)) return
+    const marker = mapBases.find((b) => b.name === name)
+    if (!marker) return
+    setBaseDraft({ name, lat: marker.lat, lng: marker.lng })
+    setUi(openTableroSheet(ui, { kind: 'editar-base', name }))
+  }
+
+  function handleCheckpointClick(checkpointId: string) {
+    if (!isOwner || !canOpenEditSheet(ui)) return
+    setUi(openTableroSheet(ui, { kind: 'editar-checada', checkpointId }))
+  }
+
+  /** Arrastrar la base en edición: el borrador se mueve en pantalla,
+   *  sin guardar todavía. */
+  function handleBaseDrag(name: string, lat: number, lng: number) {
+    setBaseDraft((prev) => (prev && prev.name === name ? { name, lat, lng } : prev))
   }
 
   async function handleCheckpointDragged(checkpointId: string, lat: number, lng: number) {
@@ -428,17 +648,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
         })),
       )
       setMapError(null)
-      setNotices((prev) =>
-        [
-          {
-            id: `drag-${checkpointId}-${Date.now()}`,
-            text: `Meta ${name} movida a ${lat.toFixed(5)}, ${lng.toFixed(5)} — guardada.`,
-            at: new Date(),
-            late: false,
-          },
-          ...prev,
-        ].slice(0, 20),
-      )
+      pushNotice(`Meta ${name} movida a ${lat.toFixed(5)}, ${lng.toFixed(5)} — guardada.`)
     } catch (e) {
       setMapError(e instanceof Error ? e.message : 'No se pudo guardar la nueva posición')
     }
@@ -471,161 +681,11 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
         })),
       )
       setMapError(null)
-      setNotices((prev) =>
-        [
-          {
-            id: `line-${checkpointId}-${Date.now()}`,
-            text: `Meta ${name} ajustada: ${Math.round(bearingDeg)}° × ${Math.round(lineLengthM)} m — guardada.`,
-            at: new Date(),
-            late: false,
-          },
-          ...prev,
-        ].slice(0, 20),
+      pushNotice(
+        `Meta ${name} ajustada: ${Math.round(bearingDeg)}° × ${Math.round(lineLengthM)} m — guardada.`,
       )
     } catch (e) {
       setMapError(e instanceof Error ? e.message : 'No se pudo guardar el ajuste de la meta')
-    }
-  }
-
-  /** Guardar la posición arrastrada de una base (solo el dueño, desde
-   *  el diálogo del mapa): se actualizan TODAS las filas con ese
-   *  nombre — las bases con el mismo nombre son el mismo lugar
-   *  (CENTRAL es una sola aunque cada ruta tenga su fila). Devuelve
-   *  false si no se pudo guardar (el diálogo se queda abierto). */
-  async function handleBaseDragged(name: string, lat: number, lng: number): Promise<boolean> {
-    const group = groupBasesByName(basesState).find(
-      (g) => g.name.trim().toUpperCase() === name.trim().toUpperCase(),
-    )
-    const ids = group?.baseIds ?? basesState.filter((b) => b.name === name).map((b) => b.id)
-    if (ids.length === 0) {
-      setMapError('Esa base aún no está guardada: créala primero con "＋ Agregar base".')
-      return false
-    }
-    try {
-      await Promise.all(ids.map((id) => updateBasePosition(id, lat, lng)))
-      setBasesState((prev) => prev.map((b) => (ids.includes(b.id) ? { ...b, lat, lng } : b)))
-      setMapError(null)
-      setNotices((prev) => [
-        {
-          id: `base-${name}-${Date.now()}`,
-          text: `Base ${name} guardada.`,
-          at: new Date(),
-          late: false,
-        },
-        ...prev,
-      ].slice(0, 20))
-      return true
-    } catch (e) {
-      setMapError(
-        e instanceof Error ? e.message : 'No se pudo guardar la nueva posición de la base',
-      )
-      return false
-    }
-  }
-
-  /** Tocar una base en el mapa (solo el dueño): abre su diálogo
-   *  (Editar / Guardar / Cancelar). Fuera de los modos de agregar
-   *  punto / base / recorrido. */
-  function handleBaseClick(name: string) {
-    if (!isOwner) return
-    if (placing || placingBase || markingPath) return
-    setBaseEdit((prev) => selectBase(prev, name))
-  }
-
-  /** "Editar" en el diálogo: solo esa base se vuelve arrastrable. */
-  function handleBaseEditStart(name: string) {
-    const group = groupBasesByName(basesState).find((g) => g.name === name)
-    if (!group) return
-    setBaseEdit((prev) => startBaseEditing(prev, { lat: group.lat, lng: group.lng }))
-  }
-
-  /** Arrastrar la base en edición: el borrador se mueve en pantalla,
-   *  sin guardar todavía. */
-  function handleBaseDrag(name: string, lat: number, lng: number) {
-    setBaseEdit((prev) => {
-      if (prev.status !== 'editing' || prev.name !== name) return prev
-      return updateBaseDraft(prev, { lat, lng })
-    })
-  }
-
-  /** "Guardar" en el diálogo: persiste la posición arrastrada. */
-  async function handleBaseSave(name: string) {
-    const payload = baseEditSavePayload(baseEdit)
-    if (!payload || payload.name !== name) return
-    const ok = await handleBaseDragged(payload.name, payload.lat, payload.lng)
-    if (ok) setBaseEdit(IDLE_BASE_EDIT)
-  }
-
-  /** "Cancelar" en el diálogo: descarta el movimiento y el marcador
-   *  vuelve a su posición guardada. */
-  function handleBaseCancel() {
-    setBaseEdit((prev) => cancelBaseEdit(prev))
-  }
-
-  /** "Ubicar" en el diálogo: coordenadas pegadas de Google Maps; el
-   *  marcador salta a esa posición como borrador (sin guardar
-   *  todavía; se guarda con Guardar). */
-  function handleBaseCoords(name: string, coords: LatLng) {
-    const group = groupBasesByName(basesState).find((g) => g.name === name)
-    if (!group) return
-    setBaseEdit((prev) => setBaseDraftFromCoords(prev, coords, { lat: group.lat, lng: group.lng }))
-  }
-
-  /** Vuelve a cargar los recorridos guardados de todas las rutas. */
-  async function reloadPaths() {
-    const allPaths = await fetchAllRoutePaths(allRoutes.map((x) => x.id))
-    setPathsByRoute(allPaths)
-  }
-
-  /** Empieza a marcar el recorrido de la ruta seleccionada: el borrador
-   *  nace con el recorrido guardado (si hay) para editarlo. */
-  function handleStartMarking() {
-    if (!mapRouteId) return
-    setMarkingPath(true)
-    setDraftPath([...(pathsByRoute.get(mapRouteId) ?? [])])
-    setPlacing(false)
-    setPendingPoint(null)
-    setPlacingBase(false)
-    setPendingBasePoint(null)
-  }
-
-  async function handleSavePath() {
-    if (!mapRouteId) return
-    try {
-      await saveRoutePath(mapRouteId, draftPath)
-      await reloadPaths()
-      setMarkingPath(false)
-      setDraftPath([])
-      setMapError(null)
-      const routeName = routeNames.get(mapRouteId) ?? 'ruta'
-      setNotices((prev) => [
-        {
-          id: `path-${mapRouteId}-${Date.now()}`,
-          text:
-            draftPath.length === 0
-              ? `Recorrido de ${routeName} borrado.`
-              : `Recorrido de ${routeName} guardado con ${draftPath.length} puntos.`,
-          at: new Date(),
-          late: false,
-        },
-        ...prev,
-      ].slice(0, 20))
-    } catch (e) {
-      setMapError(e instanceof Error ? e.message : 'No se pudo guardar el recorrido')
-    }
-  }
-
-  async function handleDeletePath() {
-    if (!mapRouteId) return
-    const routeName = routeNames.get(mapRouteId) ?? 'ruta'
-    if (!window.confirm(`¿Borrar el recorrido guardado de ${routeName}?`)) return
-    try {
-      await deleteRoutePath(mapRouteId)
-      await reloadPaths()
-      setDraftPath([])
-      setMapError(null)
-    } catch (e) {
-      setMapError(e instanceof Error ? e.message : 'No se pudo borrar el recorrido')
     }
   }
 
@@ -645,7 +705,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
       return next
     })
     // Salida de la base de este tramo (CENTRAL en salida, destino en
-    // retorno): estaba dentro y salió.
+    // retorno): estaba dentro de su radio y salió.
     const routeBases = routeBaseCoordsRef.current.get(run.routeId) ?? []
     const base = routeBases.find((b) => b.side === (run.leg === 'salida' ? 'central' : 'destino'))
     if (prevPos && base && run.legDepartureAt === null) {
@@ -907,48 +967,24 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     [checkpointsState],
   )
 
-  const mapBases: MapBase[] = useMemo(() => {
-    // Un marcador por nombre de lugar: CENTRAL es una sola aunque cada
-    // ruta tenga su fila. Sin filas en la base, la aproximada de
-    // arranque (CENTRAL + el destino de cada ruta con rol hoy), por el
-    // mismo agrupado para que los destinos no se encimen.
-    const grouped = groupBasesByName(basesState)
-    let list = grouped
-    if (grouped.length === 0) {
-      const approxRows: Base[] = [
-        {
-          id: 'approx-central',
-          route_id: '',
-          name: 'CENTRAL',
-          side: 'central',
-          lat: null,
-          lng: null,
-          created_at: '',
-        },
-      ]
-      const seen = new Set<string>()
-      for (const t of tracked) {
-        if (seen.has(t.routeName)) continue
-        seen.add(t.routeName)
-        approxRows.push({
-          id: `approx-${t.routeName}`,
-          route_id: '',
-          name: t.routeName,
-          side: 'destino',
-          lat: null,
-          lng: null,
-          created_at: '',
-        })
-      }
-      list = groupBasesByName(approxRows)
-    }
-    // Mientras se edita una base, muestra su borrador arrastrado en
-    // pantalla; si no, la lista tal cual.
-    if (baseEdit.status !== 'editing') return list
-    return applyDraftToBases(list, baseEdit)
-  }, [basesState, tracked, baseEdit])
+  const mapBases: MapBase[] = buildMapBases(
+    basesState,
+    tracked.map((t) => t.routeName),
+    baseDraft,
+  )
 
   const lastNotice = notices[0] ?? null
+  const orderedRoutes = orderRouteTabs(allRoutes)
+  const mapRouteName = routeNames.get(mapRouteId) ?? ''
+  const sheet = ui.sheet
+  const editingCheckpoint =
+    sheet?.kind === 'editar-checada'
+      ? (checkpointsState.find((c) => c.id === sheet.checkpointId) ?? null)
+      : null
+  const editingBaseRadius =
+    sheet?.kind === 'editar-base'
+      ? (groupBasesByName(basesState).find((g) => g.name === sheet.name)?.radiusM ?? 100)
+      : 100
 
   if (loading) {
     return (
@@ -958,427 +994,309 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     )
   }
 
-  return (
-    <div className="page">
-      <div className="page-head">
-        <h1>Tablero de hoy</h1>
-        <p className="muted">
-          {new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}
-        </p>
-      </div>
-      {error && <p className="bad">{error}</p>}
-
-      <section className="stack">
-        <div className="row-between">
-          <h2 className="section-title">Mapa en vivo</h2>
-          <div className="row">
-            <button
-              className="btn btn-primary"
-              type="button"
-              onClick={() => setFullMapOpen(true)}
-            >
-              ⤢ Mapa completo
-            </button>
-            {isOwner && (
-              <button
-                className="btn btn-ghost"
-                type="button"
-                onClick={() => {
-                  setPlacing((v) => !v)
-                  setPendingPoint(null)
-                  setPlacingBase(false)
-                  setPendingBasePoint(null)
-                  setMarkingPath(false)
-                  setDraftPath([])
-                  if (allRoutes.length > 0) setNewCpRouteId(allRoutes[0].id)
-                }}
-                aria-pressed={placing}
-              >
-                ＋ Agregar punto
-              </button>
-            )}
-            {isOwner && (
-              <button
-                className="btn btn-ghost"
-                type="button"
-                onClick={() => {
-                  setPlacingBase((v) => !v)
-                  setPendingBasePoint(null)
-                  setPlacing(false)
-                  setPendingPoint(null)
-                  setMarkingPath(false)
-                  setDraftPath([])
-                  if (allRoutes.length > 0) setNewBaseRouteId(allRoutes[0].id)
-                }}
-                aria-pressed={placingBase}
-              >
-                ＋ Agregar base
-              </button>
-            )}
-            {isOwner && (
-              <button
-                className="btn btn-ghost"
-                type="button"
-                onClick={() => {
-                  if (markingPath) {
-                    setMarkingPath(false)
-                    setDraftPath([])
-                  } else {
-                    handleStartMarking()
-                  }
-                }}
-                aria-pressed={markingPath}
-              >
-                ✎ Marcar recorrido
-              </button>
-            )}
-            <Field label="Ruta del mapa">
-              <select value={mapRouteId} onChange={(e) => setMapRouteId(e.target.value)}>
-                {allRoutes.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-        </div>
-        {mapError && <p className="bad">{mapError}</p>}
-        {lastNotice && (
-          <div className={`map-notice${lastNotice.late ? ' map-notice--late' : ''}`}>
-            {timeLabel(lastNotice.at.toISOString())} · {lastNotice.text}
-          </div>
-        )}
-        {!fullMapOpen && (
-          <UnitMap
-          units={mapUnits}
-          checkpoints={mapCheckpoints}
-          bases={mapBases}
-          routePaths={mapRoutePaths}
-          draftPath={markingPath ? draftPath : null}
-          onDraftPointDragged={(index, lat, lng) =>
-            setDraftPath((prev) => prev.map((p, i) => (i === index ? { lat, lng } : p)))
-          }
-          onDraftPointDelete={(index) =>
-            setDraftPath((prev) => prev.filter((_, i) => i !== index))
-          }
-          center={APPROX_CENTRAL}
-          canDrag
-          onCheckpointDragged={(id, lat, lng) => void handleCheckpointDragged(id, lat, lng)}
-          onCheckpointLineChanged={(id, bearingDeg, lineLengthM) =>
-            void handleCheckpointLineChanged(id, bearingDeg, lineLengthM)
-          }
-          placing={placing || placingBase || markingPath}
-          onMapClick={(lat, lng) => {
-            if (markingPath) setDraftPath((prev) => [...prev, { lat, lng }])
-            else if (placingBase) setPendingBasePoint({ lat, lng })
-            else setPendingPoint({ lat, lng })
-          }}
-          pendingPoint={placingBase ? pendingBasePoint : pendingPoint}
-          pendingLabel={placingBase ? 'Nueva base' : 'Nuevo punto'}
-          canDelete={isOwner}
-          onCheckpointDelete={(id, name) => void handleDeleteCheckpoint(id, name)}
-          canEditBases={isOwner}
-          onBaseClick={(name) => handleBaseClick(name)}
-          editingBaseName={baseEdit.status === 'editing' ? baseEdit.name : null}
-          onBaseDrag={(name, lat, lng) => handleBaseDrag(name, lat, lng)}
-          baseEdit={baseEdit}
-          onBaseEditStart={(name) => handleBaseEditStart(name)}
-          onBaseSave={(name) => void handleBaseSave(name)}
-          onBaseCancel={() => handleBaseCancel()}
-          onBaseCoords={(name, coords) => handleBaseCoords(name, coords)}
-          layerId={mapLayerId}
-          onLayerChange={handleLayerChange}
-        />
-        )}
-        {fullMapOpen && (
-          <div className="map-full-overlay" role="dialog" aria-label="Mapa completo">
-            <div className="map-full-head">
-              <h2 className="section-title">Mapa completo</h2>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setFullMapOpen(false)}
-              >
-                ✕ Cerrar
-              </button>
-            </div>
-            <div className="map-full-body">
-                      <UnitMap
-          units={mapUnits}
-          checkpoints={mapCheckpoints}
-          bases={mapBases}
-          routePaths={mapRoutePaths}
-          draftPath={markingPath ? draftPath : null}
-          onDraftPointDragged={(index, lat, lng) =>
-            setDraftPath((prev) => prev.map((p, i) => (i === index ? { lat, lng } : p)))
-          }
-          onDraftPointDelete={(index) =>
-            setDraftPath((prev) => prev.filter((_, i) => i !== index))
-          }
-          center={APPROX_CENTRAL}
-          canDrag
-          onCheckpointDragged={(id, lat, lng) => void handleCheckpointDragged(id, lat, lng)}
-          onCheckpointLineChanged={(id, bearingDeg, lineLengthM) =>
-            void handleCheckpointLineChanged(id, bearingDeg, lineLengthM)
-          }
-          placing={placing || placingBase || markingPath}
-          onMapClick={(lat, lng) => {
-            if (markingPath) setDraftPath((prev) => [...prev, { lat, lng }])
-            else if (placingBase) setPendingBasePoint({ lat, lng })
-            else setPendingPoint({ lat, lng })
-          }}
-          pendingPoint={placingBase ? pendingBasePoint : pendingPoint}
-          pendingLabel={placingBase ? 'Nueva base' : 'Nuevo punto'}
-          canDelete={isOwner}
-          onCheckpointDelete={(id, name) => void handleDeleteCheckpoint(id, name)}
-          canEditBases={isOwner}
-          onBaseClick={(name) => handleBaseClick(name)}
-          editingBaseName={baseEdit.status === 'editing' ? baseEdit.name : null}
-          onBaseDrag={(name, lat, lng) => handleBaseDrag(name, lat, lng)}
-          baseEdit={baseEdit}
-          onBaseEditStart={(name) => handleBaseEditStart(name)}
-          onBaseSave={(name) => void handleBaseSave(name)}
-          onBaseCancel={() => handleBaseCancel()}
-          onBaseCoords={(name, coords) => handleBaseCoords(name, coords)}
-          layerId={mapLayerId}
-          onLayerChange={handleLayerChange}
-        />
-            </div>
-          </div>
-        )}
-        {placing && (
-          <div className="card">
-            <h3 className="section-title">Punto nuevo</h3>
-            {pendingPoint ? (
-              <>
-                <p className="muted">
-                  Ubicación: {pendingPoint.lat.toFixed(5)}, {pendingPoint.lng.toFixed(5)} · la
-                  línea nace de lado a lado (40° × 30 m) y luego la ajustas arrastrándola.
-                </p>
-                <div className="row">
-                  <Field label="Nombre del punto">
-                    <input
-                      value={newCpName}
-                      onChange={(e) => setNewCpName(e.target.value)}
-                      placeholder="CHURUBUSCO"
-                    />
-                  </Field>
-                  <Field label="Ruta">
-                    <select
-                      value={newCpRouteId}
-                      onChange={(e) => setNewCpRouteId(e.target.value)}
-                    >
-                      {allRoutes.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Sentido">
-                    <div className="row">
-                      <button
-                        type="button"
-                        className={`chip ${newCpDirection === 'salida' ? 'chip-ok' : 'chip-muted'}`}
-                        onClick={() => setNewCpDirection('salida')}
-                      >
-                        Salida (desde Central)
-                      </button>
-                      <button
-                        type="button"
-                        className={`chip ${newCpDirection === 'retorno' ? 'chip-ok' : 'chip-muted'}`}
-                        onClick={() => setNewCpDirection('retorno')}
-                      >
-                        Retorno (desde el destino)
-                      </button>
-                    </div>
-                  </Field>
-                  <Button
-                    onClick={() => void handleCreateCheckpoint()}
-                    disabled={!newCpName.trim() || !newCpRouteId}
-                  >
-                    Crear punto
-                  </Button>
-                  <Button
-                    onClick={() => {
-                      setPlacing(false)
-                      setPendingPoint(null)
-                    }}
-                  >
-                    Cancelar
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <p className="muted">
-                Toca el mapa en el lugar del punto nuevo (sobre la carretera, donde cruzan las
-                unidades).
-              </p>
-            )}
-          </div>
-        )}
-        {placingBase && (
-          <div className="card">
-            <h3 className="section-title">Base nueva</h3>
-            {pendingBasePoint ? (
-              <>
-                <p className="muted">
-                  Ubicación: {pendingBasePoint.lat.toFixed(5)}, {pendingBasePoint.lng.toFixed(5)} ·
-                  la base nace ahí y luego la mueves arrastrándola.
-                </p>
-                <div className="row">
-                  <Field label="Nombre de la base">
-                    <input
-                      value={newBaseName}
-                      onChange={(e) => setNewBaseName(e.target.value)}
-                      placeholder="BASE PEDREGAL"
-                    />
-                  </Field>
-                  <Field label="Ruta">
-                    <select
-                      value={newBaseRouteId}
-                      onChange={(e) => setNewBaseRouteId(e.target.value)}
-                    >
-                      {allRoutes.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Extremo">
-                    <div className="row">
-                      <button
-                        type="button"
-                        className={`chip ${newBaseSide === 'central' ? 'chip-ok' : 'chip-muted'}`}
-                        onClick={() => setNewBaseSide('central')}
-                      >
-                        Central
-                      </button>
-                      <button
-                        type="button"
-                        className={`chip ${newBaseSide === 'destino' ? 'chip-ok' : 'chip-muted'}`}
-                        onClick={() => setNewBaseSide('destino')}
-                      >
-                        Destino
-                      </button>
-                    </div>
-                  </Field>
-                  <Button
-                    onClick={() => void handleCreateBase()}
-                    disabled={!newBaseName.trim() || !newBaseRouteId}
-                  >
-                    Crear base
-                  </Button>
-                  <Button
-                    onClick={() => {
-                      setPlacingBase(false)
-                      setPendingBasePoint(null)
-                    }}
-                  >
-                    Cancelar
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <p className="muted">
-                Toca el mapa en el lugar de la base nueva. Las bases con el mismo nombre son el
-                mismo lugar en el mapa.
-              </p>
-            )}
-          </div>
-        )}
-        {markingPath && (
-          <div className="card">
-            <h3 className="section-title">
-              Recorrido de {routeNames.get(mapRouteId) ?? 'ruta'}
-            </h3>
-            <p className="muted">
-              Toca el mapa para agregar puntos de paso del recorrido, por la carretera que deben
-              tomar las unidades. Arrastra un punto para moverlo; tócalo para quitarlo.
-              {draftPath.length > 0
-                ? ` Llevas ${draftPath.length} punto${draftPath.length === 1 ? '' : 's'}.`
-                : ' Todavía no hay puntos.'}
-            </p>
-            <div className="row">
-              <Button onClick={() => void handleSavePath()}>
-                Guardar recorrido
-              </Button>
-              <Button onClick={() => setDraftPath([])} disabled={draftPath.length === 0}>
-                Limpiar
-              </Button>
-              {(pathsByRoute.get(mapRouteId) ?? []).length > 0 && (
-                <Button onClick={() => void handleDeletePath()}>Borrar guardado</Button>
-              )}
-              <Button
-                onClick={() => {
-                  setMarkingPath(false)
-                  setDraftPath([])
-                }}
-              >
-                Cancelar
-              </Button>
-            </div>
-          </div>
-        )}
-        <div className="card test-card">
-          <h3>Unidades de prueba (una por ruta)</h3>
-          <div className="row">
-            <Button
-              onClick={() => void handleStartTest()}
-              disabled={testBusy || testActive || allRoutes.length === 0}
-            >
-              Probar recorrido
-            </Button>
-            <Button variant="ghost" onClick={handlePauseTest} disabled={!testActive}>
-              {testPaused ? 'Reanudar' : 'Pausar'}
-            </Button>
-            <Button variant="ghost" onClick={handleStopTest} disabled={!testActive}>
-              Detener
-            </Button>
-            {testRuns.length > 0 && (
-              <span className="muted">
-                PRUEBA · {testRuns.length} {testRuns.length === 1 ? 'ruta' : 'rutas'} ·{' '}
-                {testRuns.filter((r) => !r.finished).length} en curso
-                {testRuns.some((r) => r.finished)
-                  ? ` · ${testRuns.filter((r) => r.finished).length} terminadas`
-                  : ''}
-                {testPaused && testActive ? ' · en pausa' : ''} ·{' '}
-                {testRuns.reduce((n, r) => n + r.checkins.length, 0)} checadas
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="map-bar">
-          <div className="map-legend">
-            <span>
-              <span className="dot" style={{ background: '#16a34a' }} />A tiempo
-            </span>
-            <span>
-              <span className="dot" style={{ background: '#dc2626' }} />
-              Tarde
-            </span>
-            <span>
-              <span className="dot" style={{ background: '#2563eb' }} />
-              Temprano
-            </span>
-            <span>
-              <span className="dot" style={{ background: '#64748b' }} />
-              Sin checadas
-            </span>
-            <span>
-              Prueba:{' '}
-              {orderRouteTabs(allRoutes).map((r) => (
-                <span key={r.id}>
-                  <span className="dot" style={{ background: testUnitColorForRoute(r.name) }} />
-                  {r.name}{' '}
-                </span>
+  // Mapa + controles flotantes + banner de modo + barra de trazo +
+  // aviso. Se monta en el Tablero o, en mapa completo, en el overlay
+  // (nunca los dos a la vez).
+  const mapSection = (
+    <div className="tablero-mapwrap">
+      <UnitMap
+        units={mapUnits}
+        checkpoints={mapCheckpoints}
+        bases={mapBases}
+        routePaths={mapRoutePaths}
+        draftPath={ui.mode === 'trace' ? draftPath : null}
+        onDraftPointDragged={(index, lat, lng) =>
+          setDraftPath((prev) => prev.map((p, i) => (i === index ? { lat, lng } : p)))
+        }
+        onDraftPointDelete={(index) =>
+          setDraftPath((prev) => prev.filter((_, i) => i !== index))
+        }
+        center={APPROX_CENTRAL}
+        canDrag
+        onCheckpointDragged={(id, lat, lng) => void handleCheckpointDragged(id, lat, lng)}
+        onCheckpointLineChanged={(id, bearingDeg, lineLengthM) =>
+          void handleCheckpointLineChanged(id, bearingDeg, lineLengthM)
+        }
+        placing={ui.mode !== 'none'}
+        onMapClick={handleMapClick}
+        pendingPoint={
+          sheet?.kind === 'nueva-base' || sheet?.kind === 'nueva-checada' ? sheet.point : null
+        }
+        pendingLabel={sheet?.kind === 'nueva-base' ? 'Nueva base' : 'Nuevo punto'}
+        onCheckpointClick={isOwner ? handleCheckpointClick : undefined}
+        selectedCheckpointId={sheet?.kind === 'editar-checada' ? sheet.checkpointId : null}
+        canEditBases={isOwner}
+        onBaseClick={handleBaseClick}
+        editingBaseName={sheet?.kind === 'editar-base' ? sheet.name : null}
+        onBaseDrag={handleBaseDrag}
+        layerId={mapLayerId}
+      />
+      {/* Arriba a la izquierda: selector compacto de ruta. */}
+      <div className="map-float map-float--tl">
+        <button
+          type="button"
+          className="map-chip-btn"
+          aria-haspopup="listbox"
+          aria-expanded={routeMenuOpen}
+          onClick={() => setRouteMenuOpen((v) => !v)}
+        >
+          <span>{mapRouteName || 'Ruta'}</span>
+          <span aria-hidden="true">▼</span>
+        </button>
+        {routeMenuOpen && (
+          <>
+            <div
+              className="route-menu-backdrop"
+              aria-hidden="true"
+              onClick={() => setRouteMenuOpen(false)}
+            />
+            <div className="route-menu" role="listbox" aria-label="Ruta del mapa">
+              {orderedRoutes.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  role="option"
+                  aria-selected={r.id === mapRouteId}
+                  className={`route-menu-item${r.id === mapRouteId ? ' route-menu-item--on' : ''}`}
+                  onClick={() => handleRouteChange(r.id)}
+                >
+                  {r.name}
+                </button>
               ))}
-            </span>
-          </div>
+            </div>
+          </>
+        )}
+      </div>
+      {/* Arriba a la derecha: mapa completo y switch de capas. */}
+      <div className="map-float map-float--tr">
+        {fullMapOpen ? (
+          <button
+            type="button"
+            className="map-chip-btn"
+            onClick={() => setFullMapOpen(false)}
+          >
+            ✕ Cerrar
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="map-chip-btn"
+            onClick={() => setFullMapOpen(true)}
+          >
+            Mapa completo ⤢
+          </button>
+        )}
+        <div className="layer-switch" role="group" aria-label="Capa del mapa">
+          {MAP_LAYERS.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              className={`layer-switch-btn${l.id === mapLayerId ? ' layer-switch-btn--on' : ''}`}
+              aria-pressed={l.id === mapLayerId}
+              onClick={() => handleLayerChange(l.id)}
+            >
+              {l.id === 'calles' ? 'Calles' : l.label}
+            </button>
+          ))}
         </div>
-      </section>
+      </div>
+      {/* Banner del modo activo (+ Base / + Checada). */}
+      {(ui.mode === 'add-base' || ui.mode === 'add-checkpoint') && (
+        <div className="map-banner" role="status">
+          <span>
+            {ui.mode === 'add-base'
+              ? 'Toca el mapa para ubicar la base'
+              : 'Toca el mapa para ubicar el punto de checada'}
+          </span>
+          <button
+            type="button"
+            className="map-banner-cancel"
+            onClick={() => applyUi(cancelTableroMode(ui))}
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
+      {/* Barra de trazo: contador + Deshacer + Guardar recorrido. */}
+      {ui.mode === 'trace' && (
+        <div className="map-tracebar">
+          <span className="map-trace-count">
+            {draftPath.length} punto{draftPath.length === 1 ? '' : 's'}
+          </span>
+          <button
+            type="button"
+            className="map-trace-btn"
+            disabled={draftPath.length === 0}
+            onClick={() => setDraftPath((prev) => prev.slice(0, -1))}
+          >
+            Deshacer
+          </button>
+          <button
+            type="button"
+            className="map-trace-btn map-trace-btn--primary"
+            onClick={() => void handleSavePath()}
+          >
+            Guardar recorrido
+          </button>
+        </div>
+      )}
+      {/* Último aviso (cruces, guardados), solo en estado limpio o con
+          sheet abierto (el sheet lo tapa si se enciman). */}
+      {lastNotice && ui.mode === 'none' && (
+        <div className={`map-notice-overlay${lastNotice.late ? ' map-notice-overlay--late' : ''}`}>
+          {timeLabel(lastNotice.at.toISOString())} · {lastNotice.text}
+        </div>
+      )}
+    </div>
+  )
+
+  // Barra de acciones (solo dueño): en el Tablero y también dentro del
+  // mapa completo, para que los modos se puedan activar ahí dentro.
+  const actionBar = isOwner ? (
+    <div className="action-bar" role="group" aria-label="Acciones del mapa">
+      <button
+        type="button"
+        className={`action-btn${ui.mode === 'add-base' ? ' action-btn--on' : ''}`}
+        aria-pressed={ui.mode === 'add-base'}
+        onClick={() => handleAction('add-base')}
+      >
+        <PinIcon />
+        <span>+ Base</span>
+      </button>
+      <button
+        type="button"
+        className={`action-btn${ui.mode === 'add-checkpoint' ? ' action-btn--on' : ''}`}
+        aria-pressed={ui.mode === 'add-checkpoint'}
+        onClick={() => handleAction('add-checkpoint')}
+      >
+        <FlagIcon />
+        <span>+ Checada</span>
+      </button>
+      <button
+        type="button"
+        className={`action-btn${ui.mode === 'trace' ? ' action-btn--on' : ''}`}
+        aria-pressed={ui.mode === 'trace'}
+        onClick={() => handleAction('trace')}
+      >
+        <RouteIcon />
+        <span>Trazar ruta</span>
+      </button>
+    </div>
+  ) : null
+
+  return (
+    <div className="tablero">
+      {error && <p className="bad tablero-error">{error}</p>}
+      {mapError && <p className="bad tablero-error">{mapError}</p>}
+
+      {!fullMapOpen && actionBar}
+
+      <div className="tablero-map">{!fullMapOpen && mapSection}</div>
+
+      <div className="sim-bar">
+        <button
+          type="button"
+          className="sim-btn sim-btn--primary"
+          disabled={testBusy || testActive || allRoutes.length === 0}
+          onClick={() => void handleStartTest()}
+        >
+          <PlayIcon />
+          <span>Probar recorrido</span>
+        </button>
+        <button
+          type="button"
+          className="sim-btn"
+          disabled={!testActive}
+          onClick={handlePauseTest}
+        >
+          <PauseIcon />
+          <span>{testPaused ? 'Reanudar' : 'Pausar'}</span>
+        </button>
+        <button
+          type="button"
+          className="sim-btn"
+          disabled={!testActive}
+          onClick={handleStopTest}
+        >
+          <StopIcon />
+          <span>Detener</span>
+        </button>
+      </div>
+
+      <div className="tablero-legend">
+        <span className="legend-item">
+          <span className="dot" style={{ background: '#16a34a' }} />
+          A tiempo
+        </span>
+        <span className="legend-item">
+          <span className="dot" style={{ background: '#dc2626' }} />
+          Tarde
+        </span>
+        <span className="legend-item">
+          <span className="dot" style={{ background: '#2563eb' }} />
+          Temprano
+        </span>
+        <span className="legend-item">
+          <span className="dot" style={{ background: '#64748b' }} />
+          Sin checadas
+        </span>
+        <span className="legend-summary">{testRunSummary(testRuns, testPaused)}</span>
+      </div>
+
+      {fullMapOpen && (
+        <div className="map-full-overlay" role="dialog" aria-label="Mapa completo">
+          {actionBar}
+          {mapSection}
+        </div>
+      )}
+
+      {sheet?.kind === 'nueva-base' && (
+        <NuevaBaseSheet
+          key={`nueva-base-${sheet.point.lat}-${sheet.point.lng}`}
+          point={sheet.point}
+          routes={orderedRoutes}
+          defaultRouteId={mapRouteId}
+          onClose={() => applyUi(closeTableroSheet(ui))}
+          onSave={(input) => handleSaveNewBase(sheet.point, input)}
+        />
+      )}
+      {sheet?.kind === 'nueva-checada' && (
+        <NuevaChecadaSheet
+          key={`nueva-checada-${sheet.point.lat}-${sheet.point.lng}`}
+          routeName={mapRouteName}
+          checkpoints={checkpointsState.filter((c) => c.route_id === mapRouteId)}
+          originNameFor={(direction) => originNameFor(mapRouteId, direction)}
+          onClose={() => applyUi(closeTableroSheet(ui))}
+          onSave={(input) => handleSaveNewCheckpoint(sheet.point, input)}
+        />
+      )}
+      {sheet?.kind === 'editar-base' && baseDraft && (
+        <EditarBaseSheet
+          key={`editar-base-${sheet.name}`}
+          name={sheet.name}
+          draft={baseDraft}
+          radiusM={editingBaseRadius}
+          onDraftChange={(coords) =>
+            setBaseDraft({ name: sheet.name, lat: coords.lat, lng: coords.lng })
+          }
+          onClose={() => applyUi(closeTableroSheet(ui))}
+          onSave={({ radiusM }) => handleSaveEditBase(radiusM)}
+        />
+      )}
+      {sheet?.kind === 'editar-checada' && editingCheckpoint && (
+        <EditarChecadaSheet
+          key={`editar-checada-${editingCheckpoint.id}`}
+          checkpoint={editingCheckpoint}
+          routeName={routeNames.get(editingCheckpoint.route_id) ?? ''}
+          checkpoints={checkpointsState.filter(
+            (c) => c.route_id === editingCheckpoint.route_id,
+          )}
+          originName={originNameFor(editingCheckpoint.route_id, editingCheckpoint.direction)}
+          onClose={() => applyUi(closeTableroSheet(ui))}
+          onSave={(input) => handleSaveEditCheckpoint(editingCheckpoint, input)}
+          onDelete={() => handleDeleteCheckpoint(editingCheckpoint)}
+        />
+      )}
     </div>
   )
 }

@@ -52,12 +52,33 @@ button { font: inherit; }
 /* Estructura */
 .app { min-height: 100vh; }
 
+/* Tablero compacto: la vista cabe en una sola pantalla móvil sin
+   scroll (header + acciones + mapa flexible + simulación + leyenda).
+   Solo esta ruta fija la altura; las demás páginas desplazan normal. */
+.app--tablero {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app--tablero .content {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem 0.6rem calc(0.55rem + env(safe-area-inset-bottom));
+}
+
+/* Cabecera compacta de 1 línea: ☰, combi, título (+ fecha en el
+   Tablero), badge de nivel y Salir. */
 .appbar {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  min-height: 60px;
-  padding: calc(env(safe-area-inset-top) + 0.55rem) 0.9rem 0.55rem;
+  gap: 0.45rem;
+  min-height: 52px;
+  padding: calc(env(safe-area-inset-top) + 0.35rem) 0.6rem 0.35rem;
   background: var(--bg);
 }
 
@@ -67,9 +88,9 @@ button { font: inherit; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 40px;
-  padding: 2px 6px;
-  border-radius: 10px;
+  height: 30px;
+  padding: 2px 5px;
+  border-radius: 8px;
   background: #fff;
   border: 1px solid var(--line);
   flex-shrink: 0;
@@ -82,26 +103,56 @@ button { font: inherit; }
   display: block;
 }
 
+.appbar-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
 .appbar-title {
   font-family: Georgia, serif;
   font-weight: 700;
-  font-size: 1.15rem;
+  font-size: 1rem;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.appbar-spacer { flex: 1; }
+.appbar-subtitle {
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.appbar-exit {
+  flex-shrink: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.85rem;
+  min-height: 38px;
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+}
 
 /* Menú lateral (cajón) */
 .menu-btn {
   background: none;
   border: none;
-  font-size: 1.5rem;
+  font-size: 1.35rem;
   line-height: 1;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 40px;
+  min-height: 40px;
   cursor: pointer;
   color: var(--ink);
   border-radius: 10px;
+  flex-shrink: 0;
+  padding: 0;
 }
 
 .drawer-overlay {
@@ -181,12 +232,6 @@ button { font: inherit; }
   padding: 1rem;
   box-shadow: var(--shadow);
 }
-
-/* Unidad de prueba en el Tablero: una sola fila compacta, sin texto
-   largo; la unidad se ve moverse en el mapa. */
-.test-card { padding: 0.8rem 1rem; }
-.test-card h3 { font-size: 1rem; margin-bottom: 0.6rem; }
-.test-card .row { gap: 0.5rem; }
 
 /* Pestañas de ruta estilo Excel (Roles): debajo del rol del día, fijas
    abajo de la pantalla para cambiar de ruta con un toque, sin pasar por
@@ -824,7 +869,8 @@ button.chip { font: inherit; cursor: pointer; }
 }
 
 .level-chip {
-  font-size: 0.75rem;
+  flex-shrink: 0;
+  font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -832,5 +878,493 @@ button.chip { font: inherit; cursor: pointer; }
   background: color-mix(in srgb, var(--accent) 10%, white);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, white);
   border-radius: 999px;
-  padding: 0.15rem 0.55rem;
+  padding: 0.12rem 0.5rem;
+  white-space: nowrap;
 }
+
+/* ---------- Tablero compacto ---------- */
+
+.tablero {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tablero-error {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+/* Barra de acciones: 3 tarjetas-botón en 1 fila (solo dueño). */
+.action-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.action-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-height: 54px;
+  padding: 0.4rem 0.25rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.action-btn svg {
+  width: 20px;
+  height: 20px;
+  color: #1d4ed8;
+}
+
+.action-btn--on {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+
+.action-btn--on svg { color: #fff; }
+
+/* Mapa protagonista: toda la altura que queda (piso de 300px). */
+.tablero-map {
+  flex: 1;
+  min-height: 300px;
+  display: flex;
+}
+
+.tablero-mapwrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.tablero-mapwrap .unit-map-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Controles flotantes sobre el mapa. */
+.map-float {
+  position: absolute;
+  top: 10px;
+  z-index: 600;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.map-float--tl { left: 10px; align-items: flex-start; }
+.map-float--tr { right: 10px; align-items: flex-end; }
+
+.map-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 38px;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.95);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.25);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Selector de ruta (dropdown propio). */
+.route-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 610;
+}
+
+.route-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 620;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+}
+
+.route-menu-item {
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.route-menu-item--on {
+  background: color-mix(in srgb, var(--accent) 12%, white);
+  color: var(--accent-ink);
+}
+
+/* Switch segmentado de capas: Satélite | Calles. */
+.layer-switch {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.25);
+}
+
+.layer-switch-btn {
+  border: 0;
+  background: rgb(255 255 255 / 0.95);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  min-height: 34px;
+  padding: 0.35rem 0.6rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.layer-switch-btn--on {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Banner delgado del modo activo, arriba del mapa bajo los controles. */
+.map-banner {
+  position: absolute;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  max-width: calc(100% - 16px);
+  padding: 0.45rem 0.5rem 0.45rem 0.85rem;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 0.9);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);
+  white-space: nowrap;
+}
+
+.map-banner span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-banner-cancel {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  min-height: 32px;
+  padding: 0.3rem 0.75rem;
+  cursor: pointer;
+}
+
+/* Barra flotante inferior del trazo: contador + Deshacer + Guardar. */
+.map-tracebar {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: calc(100% - 16px);
+  padding: 0.45rem 0.5rem 0.45rem 0.85rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.97);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.28);
+  white-space: nowrap;
+}
+
+.map-trace-count {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.map-trace-btn {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  min-height: 38px;
+  padding: 0.4rem 0.8rem;
+  cursor: pointer;
+}
+
+.map-trace-btn--primary {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+
+.map-trace-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* Último aviso flotando abajo del mapa (cruces y guardados). */
+.map-notice-overlay {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 590;
+  max-width: calc(100% - 110px);
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.96);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.22);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.map-notice-overlay--late { border-left-color: var(--err); }
+
+/* Barra inferior de simulación: 3 controles en 1 fila. */
+.sim-bar {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.45rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.sim-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--card);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sim-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+.sim-btn--primary {
+  flex: 1;
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+
+.sim-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* Leyenda en 1 fila + estado resumido de la prueba a la derecha. */
+.tablero-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.tablero-legend .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 3px;
+}
+
+.legend-summary {
+  margin-left: auto;
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Bottom sheets del Tablero ---------- */
+
+.sheet {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  z-index: 120;
+  width: 100%;
+  max-width: 480px;
+  max-height: 78dvh;
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-bottom: none;
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -8px 32px rgb(0 0 0 / 0.25);
+  padding: 0.45rem 1rem calc(1rem + env(safe-area-inset-bottom));
+}
+
+.sheet-handle {
+  width: 42px;
+  height: 5px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  margin: 0.15rem auto 0.55rem;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.7rem;
+}
+
+.sheet-head h2 {
+  font-size: 1.08rem;
+  min-width: 0;
+}
+
+.sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.sheet-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.sheet-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.sheet-hint {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+.sheet-error {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--err);
+}
+
+.sheet-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.sheet input,
+.sheet select {
+  min-height: 46px;
+  padding: 0.55rem 0.7rem;
+  border-radius: 11px;
+}
+
+.sheet input[readonly] {
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.sheet-cta {
+  width: 100%;
+  min-height: 50px;
+}
+
+.sheet-coords-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.sheet-coords-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Segmentado (Sentido: Salida | Retorno). */
+.segmented {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  overflow: hidden;
+}
+
+.segmented-btn {
+  flex: 1;
+  border: 0;
+  background: var(--card);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 0.5rem;
+  cursor: pointer;
+}
+
+.segmented-btn--on {
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.segmented-btn:disabled { cursor: default; }

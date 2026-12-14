@@ -7,6 +7,7 @@ import type { LatLng } from './gps'
 import {
   TEST_UNIT_NUMBER,
   createTestRun,
+  testRunSummary,
   testUnitColorForRoute,
   testUnitCrossing,
   testUnitDisplayName,
@@ -342,5 +343,27 @@ describe('unidad de prueba: recorrido completo sin rol armado', () => {
       prev = pos
     }
     expect(run.checkins).toEqual([])
+  })
+})
+
+describe('testRunSummary (leyenda del Tablero compacto)', () => {
+  it('sin corridas: sin iniciar', () => {
+    expect(testRunSummary([], false)).toBe('Prueba: sin iniciar')
+  })
+
+  it('con corridas en curso: cuántas van', () => {
+    expect(
+      testRunSummary([{ finished: false }, { finished: false }, { finished: true }], false),
+    ).toBe('Prueba: 2 en curso')
+  })
+
+  it('en pausa se dice pausa', () => {
+    expect(testRunSummary([{ finished: false }], true)).toBe('Prueba: en pausa')
+  })
+
+  it('todas terminadas: terminada', () => {
+    expect(testRunSummary([{ finished: true }, { finished: true }], false)).toBe(
+      'Prueba: terminada',
+    )
   })
 })

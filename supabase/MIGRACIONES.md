@@ -131,3 +131,11 @@ Archivo: `supabase/migrations/0006_recorridos_de_ruta.sql`
 Tabla nueva `public.checador_route_paths`: el recorrido que deben tomar las unidades de una ruta — puntos de paso (waypoints) marcados tocando el mapa en el Tablero (modo "Marcar recorrido"), en orden (order_index 0, 1, 2…), con lat/lng. Guardar un recorrido reemplaza los puntos de esa ruta. El simulador (unidad de prueba y unidades del rol) sigue el recorrido guardado cuando existe; si no, el corredor recto como hoy. RLS como `checador_bases`/`checador_checkpoints`: lectura por acceso a la ruta, escritura SOLO el dueño (solo él marca o edita recorridos).
 
 **APLICADA Y VERIFICADA 2026-12-06 ~14:07 CST:** "Success. No rows returned"; verificación: la tabla existe (1 fila) y tiene las 2 políticas (`checador_route_paths_owner`, `checador_route_paths_read`). Confirmado además por REST independiente (42501 = existe, sin permiso anon).
+
+## 0007 — Tolerancia por checada y radio por base (APLICADA Y VERIFICADA 2026-12-14 ~12:29 CST)
+
+Archivo: `supabase/migrations/0007_tolerancia_y_radio.sql`
+
+Agrega `tolerance_min` a `checador_checkpoints` (tolerancia de "a tiempo" de cada punto, en minutos ±; default 3, el criterio de siempre) y `radius_m` a `checador_bases` (radio de geocerca de cada base en metros; default 100, el de siempre). Además numera las checadas existentes 1..n por ruta y sentido en `order_index` (el número que se ve en el círculo del mapa del Tablero compacto). La clasificación a tiempo/tarde/temprano usa la tolerancia del punto y la salida por GPS usa el radio de cada base. Idempotente (`add column if not exists`; la renumeración se puede repetir).
+
+**Verificado al aplicar (2026-12-14 ~12:29 CST):** en el Editor SQL existen `checador_bases.radius_m` (integer, default 100), `checador_checkpoints.tolerance_min` (integer, default 3) y `order_index`; las checadas quedaron numeradas (CUAUTEPEC retorno PARAÍSO #1, CUAUTEPEC salida BRAVO #1, RINCONES salida CHURUBUSCO #1).

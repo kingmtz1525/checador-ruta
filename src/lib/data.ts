@@ -17,6 +17,7 @@
 import { supabase } from './supabase'
 import {
   checkpointDeleteBlockReason,
+  clampToleranceMin,
   classifyCheckin,
   deltaMinutes,
   deriveRounds,
@@ -235,6 +236,7 @@ export async function addBase(
   side: BaseSide,
   lat: string,
   lng: string,
+  radiusM?: number,
 ) {
   const { error } = await supabase.from('checador_bases').insert({
     route_id: routeId,
@@ -242,6 +244,9 @@ export async function addBase(
     side,
     lat: numOrNull(lat),
     lng: numOrNull(lng),
+    // Radio de geocerca (migración 0007); sin él, el default de la
+    // tabla (100 m).
+    ...(radiusM !== undefined ? { radius_m: radiusM } : {}),
   })
   if (error) throw err(error)
 }
@@ -278,11 +283,17 @@ export async function updateBase(
 /** Mueve una base en el mapa: guarda su lat/lng (lo usa el arrastre de
  *  bases en el Tablero; quien arrastra llama a esto por cada fila con
  *  ese nombre, porque CENTRAL es una sola aunque cada ruta tenga su
- *  fila). */
-export async function updateBasePosition(id: string, lat: number, lng: number) {
+ *  fila). Con `radiusM` también guarda el radio de geocerca
+ *  (migración 0007). */
+export async function updateBasePosition(
+  id: string,
+  lat: number,
+  lng: number,
+  radiusM?: number,
+) {
   const { error } = await supabase
     .from('checador_bases')
-    .update({ lat, lng })
+    .update({ lat, lng, ...(radiusM !== undefined ? { radius_m: radiusM } : {}) })
     .eq('id', id)
   if (error) throw err(error)
 }
@@ -380,6 +391,9 @@ export async function addCheckpoint(input: {
   lng: string
   bearingDeg?: number | null
   lineLengthM?: number | null
+  /** Tolerancia de "a tiempo" del punto en minutos (migración 0007);
+   *  sin ella, el default de la tabla (3). */
+  toleranceMin?: number
 }): Promise<Checkpoint> {
   const { data, error } = await supabase
     .from('checador_checkpoints')
@@ -392,6 +406,9 @@ export async function addCheckpoint(input: {
       lng: numOrNull(input.lng),
       bearing_deg: input.bearingDeg ?? null,
       line_length_m: input.lineLengthM ?? null,
+      ...(input.toleranceMin !== undefined
+        ? { tolerance_min: clampToleranceMin(input.toleranceMin) }
+        : {}),
     })
     .select()
     .single()
@@ -457,6 +474,38 @@ export async function fetchAllCheckpoints(routeIds: string[]): Promise<Checkpoin
   return (data ?? []) as Checkpoint[]
 }
 
+/** Edita un punto de checada desde su sheet: nombre y tolerancia
+ *  (migración 0007). La posición y la línea se ajustan arrastrando en
+ *  el mapa; el orden, con `updateCheckpointOrders`. */
+export async function updateCheckpoint(
+  id: string,
+  input: { name: string; toleranceMin: number },
+) {
+  const { error } = await supabase
+    .from('checador_checkpoints')
+    .update({
+      name: clean(input.name),
+      tolerance_min: clampToleranceMin(input.toleranceMin),
+    })
+    .eq('id', id)
+  if (error) throw err(error)
+}
+
+/** Renumera checadas: guarda el order_index de cada fila dada (las
+ *  asignaciones las calcula `src/lib/checkpointOrder.ts`; quien llama
+ *  pasa solo las que cambian). */
+export async function updateCheckpointOrders(
+  assignments: { id: string; orderIndex: number }[],
+) {
+  for (const a of assignments) {
+    const { error } = await supabase
+      .from('checador_checkpoints')
+      .update({ order_index: a.orderIndex })
+      .eq('id', a.id)
+    if (error) throw err(error)
+  }
+}
+
 // ---------- Tiempos por banda horaria ----------
 
 export async function fetchCheckpointTimes(checkpointId: string): Promise<CheckpointTime[]> {
@@ -512,6 +561,31 @@ export async function updateCheckpointTime(
 
 export async function deleteCheckpointTime(id: string) {
   const { error } = await supabase.from('checador_checkpoint_times').delete().eq('id', id)
+  if (error) throw err(error)
+}
+
+/** Guarda el tiempo esperado de una checada como UNA banda de todo el
+ *  día (00:00–23:59), reemplazando cualquier banda previa: es el
+ *  "Minutos desde punto anterior" del sheet del Tablero. Con
+ *  `minutes` null o 0 la checada queda SIN tiempo esperado (se borran
+ *  sus bandas). Los tiempos finos por banda horaria se siguen
+ *  capturando en "Tiempos de checada". */
+export async function saveCheckpointAllDayTime(
+  checkpointId: string,
+  minutes: number | null,
+) {
+  const { error: delError } = await supabase
+    .from('checador_checkpoint_times')
+    .delete()
+    .eq('checkpoint_id', checkpointId)
+  if (delError) throw err(delError)
+  if (minutes === null || minutes <= 0) return
+  const { error } = await supabase.from('checador_checkpoint_times').insert({
+    checkpoint_id: checkpointId,
+    band_start: '00:00',
+    band_end: '23:59',
+    expected_minutes: Math.round(minutes),
+  })
   if (error) throw err(error)
 }
 
@@ -1488,7 +1562,9 @@ export async function autoCheckinFromPosition(input: {
     expected: pending.expected.expectedAt,
     actual: pending.crossedAt,
     source: 'gps',
-    toleranceMin: input.toleranceMin,
+    // La clasificación usa la tolerancia del punto (migración 0007);
+    // `input.toleranceMin` solo respalda si el punto no la trae.
+    toleranceMin: pending.expected.checkpoint.tolerance_min ?? input.toleranceMin,
   })
 }
 

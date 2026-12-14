@@ -23,6 +23,9 @@ export interface GroupedBase {
   baseIds: string[]
   /** Ids de ruta de esas filas. */
   routeIds: string[]
+  /** Radio de geocerca del lugar en metros (el de sus filas; 100 por
+   *  defecto, migración 0007). */
+  radiusM: number
 }
 
 /** Desplazamiento para un destino aproximado: hoy TODOS los destinos
@@ -86,6 +89,7 @@ export function groupBasesByName(bases: Base[]): GroupedBase[] {
       approximate: res.approximate,
       baseIds: rows.map((r) => r.id),
       routeIds: rows.map((r) => r.route_id),
+      radiusM: rows.find((r) => r.radius_m !== undefined)?.radius_m ?? 100,
     })
   }
   return out
@@ -100,23 +104,74 @@ export function routeBaseCoords(
   bases: Base[],
   routeId: string,
   routeName: string,
-): { baseId: string; name: string; side: BaseSide; lat: number; lng: number }[] {
+): { baseId: string; name: string; side: BaseSide; lat: number; lng: number; radiusM: number }[] {
   const out = bases
     .filter((b) => b.route_id === routeId)
     .map((b) => {
       const res = resolveBaseRowCoord(b)
-      return { baseId: b.id, name: b.name, side: b.side, lat: res.lat, lng: res.lng }
+      return {
+        baseId: b.id,
+        name: b.name,
+        side: b.side,
+        lat: res.lat,
+        lng: res.lng,
+        radiusM: b.radius_m ?? 100,
+      }
     })
   if (!out.some((b) => b.side === 'central')) {
-    out.push({ baseId: '', name: 'CENTRAL', side: 'central', ...APPROX_CENTRAL })
+    out.push({ baseId: '', name: 'CENTRAL', side: 'central', radiusM: 100, ...APPROX_CENTRAL })
   }
   if (!out.some((b) => b.side === 'destino')) {
     out.push({
       baseId: '',
       name: routeName,
       side: 'destino',
+      radiusM: 100,
       ...spreadDestinoApprox(routeName, approxDestinationCoord(routeName)),
     })
   }
   return out
+}
+
+/** Bases del mapa del Tablero: un marcador por nombre de lugar. Sin
+ *  filas guardadas, las aproximadas de arranque (CENTRAL + el destino
+ *  de cada ruta con rol hoy), por el mismo agrupado para que los
+ *  destinos no se encimen. Mientras el sheet de edición está abierto,
+ *  la base en edición muestra su borrador arrastrado (`draft`). */
+export function buildMapBases(
+  bases: Base[],
+  trackedRouteNames: string[],
+  draft: { name: string; lat: number; lng: number } | null,
+): GroupedBase[] {
+  const grouped = groupBasesByName(bases)
+  let list = grouped
+  if (grouped.length === 0) {
+    const approxRows: Base[] = [
+      {
+        id: 'approx-central',
+        route_id: '',
+        name: 'CENTRAL',
+        side: 'central',
+        lat: null,
+        lng: null,
+        created_at: '',
+      },
+    ]
+    for (const routeName of new Set(trackedRouteNames)) {
+      approxRows.push({
+        id: `approx-${routeName}`,
+        route_id: '',
+        name: routeName,
+        side: 'destino',
+        lat: null,
+        lng: null,
+        created_at: '',
+      })
+    }
+    list = groupBasesByName(approxRows)
+  }
+  if (!draft) return list
+  return list.map((b) =>
+    b.name === draft.name ? { ...b, lat: draft.lat, lng: draft.lng } : b,
+  )
 }

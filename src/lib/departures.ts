@@ -26,8 +26,9 @@ import type {
 } from './checador'
 import { crossingKey } from './crossing'
 
-/** Radio de una base en metros: dentro de él la unidad "está en la
- *  base"; fuera, ya salió. */
+/** Radio de una base en metros por defecto: dentro de él la unidad
+ *  "está en la base"; fuera, ya salió. Cada base puede traer el suyo
+ *  (`radius_m`, migración 0007); este es el respaldo. */
 export const BASE_RADIUS_M = 100
 
 /** Clave única de una salida: renglón + vuelta del día. */
@@ -115,22 +116,21 @@ export function pendingRoundForItem(input: {
 }
 
 /** ¿La unidad salió de una base? La posición anterior estaba dentro
- *  del radio de la base (≤ 100 m) y la actual está fuera (> 100 m).
- *  Sin posición anterior no hay salida: hace falta el segmento. */
+ *  del radio de la base (su `radiusM`, 100 m por defecto) y la actual
+ *  está fuera. Sin posición anterior no hay salida: hace falta el
+ *  segmento. */
 export function findBaseExit(input: {
   prev: { lat: number; lng: number } | null
   lat: number
   lng: number
-  base: { lat: number; lng: number }
+  base: { lat: number; lng: number; radiusM?: number }
 }): boolean {
   if (input.prev === null) return false
+  const radiusM = input.base.radiusM ?? BASE_RADIUS_M
   const wasInside =
-    haversineMeters(input.prev.lat, input.prev.lng, input.base.lat, input.base.lng) <=
-    BASE_RADIUS_M
+    haversineMeters(input.prev.lat, input.prev.lng, input.base.lat, input.base.lng) <= radiusM
   if (!wasInside) return false
-  return (
-    haversineMeters(input.lat, input.lng, input.base.lat, input.base.lng) > BASE_RADIUS_M
-  )
+  return haversineMeters(input.lat, input.lng, input.base.lat, input.base.lng) > radiusM
 }
 
 /** La vuelta pendiente desde una base dada (para la salida automática

@@ -1,26 +1,28 @@
 // Mapa del Tablero: Leaflet + OpenStreetMap (gratis, sin llave).
 // Unidades del rol del día como marcadores con su número (color = estado
-// del día) y puntos de checada como LÍNEAS de lado a lado de la carretera
-// (una meta de carrera), con un punto en el centro y el nombre del punto.
-// La línea se puede ajustar: arrastrar el centro mueve TODA la línea;
-// arrastrar un extremo la gira o la alarga. Al soltar, el cambio se
-// guarda en el checkpoint. CENTRAL y el destino salen como referencia.
+// del día) y puntos de checada como CÍRCULOS NUMERADOS (su orden en la
+// ruta y sentido) sobre su LÍNEA de lado a lado de la carretera, sin
+// etiqueta de nombre para que nada se encime (al tocar el círculo se ve
+// el nombre: el dueño abre su sheet de edición; los demás, un popup).
+// Arrastrar el círculo mueve TODA la línea; los extremos solo se
+// muestran y arrastran cuando esa checada está seleccionada (su sheet
+// abierto), para girarla o alargarla. Las bases son cuadros azules con
+// su nombre en halo blanco. Los controles flotantes (ruta, capas, mapa
+// completo, banner de modo, barra de trazo) los pinta Home encima.
 //
 // Leaflet directo, sin react-leaflet: el mapa se crea una vez en un
 // efecto y los marcadores se sincronizan en otro, para que React 18
 // StrictMode (doble montaje en desarrollo) no deje dos mapas.
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import '../map.css'
 import type { LatLng } from '../lib/gps'
 import type { UnitDayStatus } from '../lib/crossing'
-import { parseGoogleMapsCoords } from '../lib/coords'
 import { checkpointLine, lineBearingAndLength } from '../lib/crossing'
-import { MAP_LAYERS, mapLayerById } from '../lib/mapLayers'
+import { mapLayerById } from '../lib/mapLayers'
 import type { MapLayerId } from '../lib/mapLayers'
-import type { BaseEditState } from '../lib/baseEdit'
 
 export interface MapUnit {
   unitId: string
@@ -48,6 +50,8 @@ export interface MapRoutePath {
 export interface MapCheckpoint {
   id: string
   name: string
+  /** Número del punto dentro de su ruta y sentido (círculo numerado). */
+  orderIndex: number
   lat: number
   lng: number
   /** Orientación de la línea en grados desde el norte (null = 40°,
@@ -76,55 +80,48 @@ interface UnitMapProps {
   /** Centro inicial del mapa (el corredor CENTRAL–destino). */
   center: LatLng
   /** Capa activa del mapa: la lleva Home (una sola fuente de verdad
-   *  para el mapa normal y el completo, recordada en localStorage). */
+   *  para el mapa normal y el completo, recordada en localStorage).
+   *  El switch Satélite/Calles lo pinta Home como control flotante. */
   layerId: MapLayerId
-  /** Al cambiar de capa en el selector: Home la guarda y la pasa a
-   *  los dos mapas. */
-  onLayerChange: (id: MapLayerId) => void
   /** ¿Se pueden arrastrar las metas? (el dueño y los checadores con
    *  acceso a la ruta; RLS decide en el servidor si el cambio se guarda). */
   canDrag: boolean
   onCheckpointDragged: (checkpointId: string, lat: number, lng: number) => void
   /** Al soltar un extremo de la línea: nueva orientación y largo. */
   onCheckpointLineChanged: (checkpointId: string, bearingDeg: number, lineLengthM: number) => void
-  /** Modo "agregar punto": tocar el mapa ubica el punto nuevo. */
+  /** Modo de mapa activo (+ Base / + Checada / Trazar ruta): tocar el
+   *  mapa ubica el punto o agrega un punto del recorrido. */
   placing?: boolean
   onMapClick?: (lat: number, lng: number) => void
-  /** Punto nuevo pendiente de confirmar (se dibuja en el mapa). */
+  /** Punto nuevo pendiente de confirmar (se dibuja en el mapa mientras
+   *  su sheet está abierto). */
   pendingPoint?: LatLng | null
   /** Texto del marcador pendiente (por defecto «Nuevo punto»). */
   pendingLabel?: string
-  /** ¿Se pueden quitar puntos desde el mapa? (solo el dueño). */
-  canDelete?: boolean
-  onCheckpointDelete?: (checkpointId: string, name: string) => void
-  /** ¿Se puede editar bases tocándolas? (solo el dueño). Al tocar
-   *  una base se abre su diálogo (Editar / Guardar / Cancelar): las
-   *  bases no se arrastran directo, para que no se muevan sin querer
-   *  al desplazar el mapa. */
+  /** Al tocar una checada (solo el dueño, en estado limpio): abre su
+   *  sheet de edición. Sin este callback, tocarla muestra su nombre en
+   *  un popup. */
+  onCheckpointClick?: (checkpointId: string) => void
+  /** Checada seleccionada (su sheet de edición abierto): solo de ella
+   *  se muestran y arrastran los extremos de la línea. */
+  selectedCheckpointId?: string | null
+  /** ¿Se puede editar bases tocándolas? (solo el dueño). Al tocar una
+   *  base se abre su sheet de edición: las bases no se arrastran
+   *  directo, para que no se muevan sin querer al desplazar el mapa. */
   canEditBases?: boolean
-  /** Al tocar una base: abre su diálogo de edición. */
+  /** Al tocar una base: abre su sheet de edición. */
   onBaseClick?: (name: string) => void
-  /** Nombre de la base que se está editando ahora (null si ninguna):
-   *  solo esa es arrastrable. */
+  /** Nombre de la base cuyo sheet de edición está abierto (null si
+   *  ninguna): solo esa es arrastrable. */
   editingBaseName?: string | null
   /** Al arrastrar la base en edición: posición en pantalla, SIN
-   *  guardar todavía (se guarda con Guardar en el diálogo). */
+   *  guardar todavía (se guarda con Guardar en el sheet). */
   onBaseDrag?: (name: string, lat: number, lng: number) => void
-  /** Estado del diálogo de edición de bases (null = cerrado). */
-  baseEdit?: BaseEditState | null
-  /** "Editar" en el diálogo: esa base se vuelve arrastrable. */
-  onBaseEditStart?: (name: string) => void
-  /** "Guardar" en el diálogo: persiste la posición arrastrada. */
-  onBaseSave?: (name: string) => void
-  /** "Cancelar" en el diálogo: descarta el movimiento. */
-  onBaseCancel?: () => void
-  /** "Ubicar" en el diálogo: coordenadas pegadas de Google Maps; el
-   *  marcador salta a esa posición como borrador (sin guardar). */
-  onBaseCoords?: (name: string, coords: LatLng) => void
   /** Recorridos guardados por ruta (polilíneas). */
   routePaths?: MapRoutePath[]
-  /** Borrador del recorrido que se está marcando (null cuando no se
-   *  está marcando): puntos arrastrables para moverlos. */
+  /** Borrador del recorrido que se está trazando (null cuando no se
+   *  está trazando): puntos arrastrables para moverlos; tocar un
+   *  punto lo quita. */
   draftPath?: LatLng[] | null
   onDraftPointDragged?: (index: number, lat: number, lng: number) => void
   onDraftPointDelete?: (index: number) => void
@@ -150,15 +147,17 @@ function unitIcon(unit: MapUnit): L.DivIcon {
   })
 }
 
+/** Checada: círculo numerado ámbar (número = orden en su ruta y
+ *  sentido), sin etiqueta de nombre. La aproximada lleva el borde
+ *  punteado. */
 function checkpointIcon(cp: MapCheckpoint): L.DivIcon {
-  const approx = cp.approximate ? ' um-cp-label--approx' : ''
+  const label = cp.orderIndex >= 1 ? String(cp.orderIndex) : '•'
+  const cls = cp.approximate ? 'um-cp-num um-cp-num--approx' : 'um-cp-num'
   return L.divIcon({
     className: '',
-    html:
-      `<div class="um-cp-wrap"><div class="um-cp-dot"></div>` +
-      `<div class="um-cp-label${approx}">${cp.name}</div></div>`,
-    iconSize: [90, 34],
-    iconAnchor: [45, 7],
+    html: `<div class="${cls}">${label}</div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
   })
 }
 
@@ -191,62 +190,6 @@ function baseIcon(base: MapBase): L.DivIcon {
   })
 }
 
-/** Campo para pegar las coordenadas copiadas de Google Maps en el
- *  diálogo de una base: "Ubicar" pone el marcador en esa posición
- *  como borrador (sin guardar todavía; se guarda con Guardar). */
-function BaseCoordsField({ onLocate }: { onLocate: (coords: LatLng) => void }) {
-  const inputId = useId()
-  const [text, setText] = useState('')
-  const [invalid, setInvalid] = useState(false)
-
-  function handleLocate() {
-    const parsed = parseGoogleMapsCoords(text)
-    if (!parsed) {
-      setInvalid(true)
-      return
-    }
-    setInvalid(false)
-    onLocate(parsed)
-  }
-
-  return (
-    <div className="um-base-coords">
-      <label className="um-base-coords-label" htmlFor={inputId}>
-        Coordenadas de Google Maps
-      </label>
-      <div className="um-base-coords-row">
-        <input
-          id={inputId}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value)
-            setInvalid(false)
-          }}
-          inputMode="text"
-          placeholder="20.08189, -98.37034"
-        />
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={handleLocate}
-          disabled={!text.trim()}
-        >
-          Ubicar
-        </button>
-      </div>
-      <span className="um-base-coords-help">
-        En Google Maps mantén presionado el punto, copia las coordenadas y pégalas aquí (p. ej.
-        20.08189, -98.37034).
-      </span>
-      {invalid && (
-        <span className="um-base-coords-error">
-          Coordenadas no válidas. Pégalas como 20.08189, -98.37034
-        </span>
-      )}
-    </div>
-  )
-}
-
 /** Punto de paso del borrador de recorrido: círculo azul con su número. */
 function draftPointIcon(index: number): L.DivIcon {
   return L.divIcon({
@@ -272,16 +215,13 @@ function lineLatLngs(cp: MapCheckpoint): [L.LatLng, L.LatLng] | null {
   ]
 }
 
-/** Contenido del popup de un punto de checada: nombre y, si se puede
- *  borrar, el botón para quitarla. Se crea nuevo en cada apertura (sin
- *  innerHTML con datos del usuario). */
-function deletePopupContent(name: string): HTMLElement {
+/** Contenido del popup de una checada para quien no la edita: solo su
+ *  nombre (el círculo numerado no lleva etiqueta). Se crea nuevo en
+ *  cada apertura (sin innerHTML con datos del usuario). */
+function namePopupContent(name: string): HTMLElement {
   const wrap = L.DomUtil.create('div', 'um-popup')
   const title = L.DomUtil.create('b', 'um-popup-title', wrap)
   title.textContent = name
-  const btn = L.DomUtil.create('button', 'um-popup-delete', wrap) as HTMLButtonElement
-  btn.type = 'button'
-  btn.textContent = 'Quitar punto'
   return wrap
 }
 
@@ -291,7 +231,6 @@ export default function UnitMap({
   bases,
   center,
   layerId,
-  onLayerChange,
   canDrag,
   onCheckpointDragged,
   onCheckpointLineChanged,
@@ -299,17 +238,12 @@ export default function UnitMap({
   onMapClick,
   pendingPoint = null,
   pendingLabel = 'Nuevo punto',
-  canDelete = false,
-  onCheckpointDelete,
+  onCheckpointClick,
+  selectedCheckpointId = null,
   canEditBases = false,
   onBaseClick,
   editingBaseName = null,
   onBaseDrag,
-  baseEdit = null,
-  onBaseEditStart,
-  onBaseSave,
-  onBaseCancel,
-  onBaseCoords,
   routePaths = [],
   draftPath = null,
   onDraftPointDragged,
@@ -325,15 +259,16 @@ export default function UnitMap({
   const baseMarkers = useRef(new Map<string, L.Marker>())
   const pendingMarker = useRef<L.Marker | null>(null)
   const [map, setMap] = useState<L.Map | null>(null)
-  // La capa la lleva Home (prop): los dos mapas muestran la misma.
+  // Último arrastre por marcador: el toque que sigue a un arrastre no
+  // debe contar como click (abriría el sheet al soltar la meta).
+  const lastDragEnd = useRef(new Map<string, number>())
   const dragCallback = useRef(onCheckpointDragged)
   const lineCallback = useRef(onCheckpointLineChanged)
   const canDragRef = useRef(canDrag)
   const checkpointsRef = useRef(checkpoints)
   const placingRef = useRef(placing)
   const mapClickCallback = useRef(onMapClick)
-  const deleteCallback = useRef(onCheckpointDelete)
-  const canDeleteRef = useRef(canDelete)
+  const checkpointClickCallback = useRef(onCheckpointClick)
   const canEditBasesRef = useRef(canEditBases)
   const baseClickCallback = useRef(onBaseClick)
   const baseDragCallback = useRef(onBaseDrag)
@@ -352,8 +287,7 @@ export default function UnitMap({
     checkpointsRef.current = checkpoints
     placingRef.current = placing
     mapClickCallback.current = onMapClick
-    deleteCallback.current = onCheckpointDelete
-    canDeleteRef.current = canDelete
+    checkpointClickCallback.current = onCheckpointClick
     canEditBasesRef.current = canEditBases
     baseClickCallback.current = onBaseClick
     baseDragCallback.current = onBaseDrag
@@ -362,18 +296,22 @@ export default function UnitMap({
   })
 
   // Crear el mapa una sola vez; en StrictMode el desmontaje lo destruye.
-  // La capa base la pone el efecto de capas (satélite por defecto).
+  // La capa base la pone el efecto de capas (satélite por defecto). El
+  // zoom va abajo a la izquierda: arriba viven los controles flotantes
+  // (selector de ruta y switch de capas).
   useEffect(() => {
     const el = containerRef.current
     if (!el || mapRef.current) return
-    const m = L.map(el, { zoomControl: true })
+    const m = L.map(el, { zoomControl: false })
+    L.control.zoom({ position: 'bottomleft' }).addTo(m)
     const bounds = L.latLngBounds([
       [center.lat, center.lng],
       ...bases.map((b) => [b.lat, b.lng] as [number, number]),
       ...checkpoints.map((c) => [c.lat, c.lng] as [number, number]),
     ])
     m.fitBounds(bounds.pad(0.15))
-    // Modo "agregar punto": tocar el mapa ubica el punto nuevo.
+    // Modo de mapa activo: tocar el mapa ubica el punto o agrega un
+    // punto del recorrido.
     m.on('click', (e: L.LeafletMouseEvent) => {
       if (!placingRef.current) return
       mapClickCallback.current?.(e.latlng.lat, e.latlng.lng)
@@ -402,7 +340,7 @@ export default function UnitMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Capa base del mapa (satélite de Esri o calles de OSM): se cambia
+  // Capa base del mapa (satélite híbrido o calles de OSM): se cambia
   // sin recrear el mapa. Home la recuerda en localStorage.
   useEffect(() => {
     if (!map) return
@@ -462,15 +400,16 @@ export default function UnitMap({
     }
   }, [map, units])
 
-  // Sincronizar metas: línea de lado a lado con un punto en el centro
-  // y dos extremos arrastrables. El centro mueve toda la línea; un
-  // extremo la gira o la alarga.
+  // Sincronizar metas: línea delgada de lado a lado con un círculo
+  // numerado en el centro. El círculo mueve toda la línea; los
+  // extremos (girar/alargar) solo existen en la checada seleccionada.
   useEffect(() => {
     if (!map) return
     const seen = new Set<string>()
     for (const cp of checkpoints) {
       seen.add(cp.id)
       const ends = lineLatLngs(cp)
+      const isSelected = cp.id === selectedCheckpointId
       // La línea (punteada cuando la posición es aproximada: falta
       // ubicarla en su lugar real).
       const poly = checkpointLines.current.get(cp.id)
@@ -482,15 +421,20 @@ export default function UnitMap({
       } else if (ends) {
         const p = L.polyline(ends, {
           color: '#b45309',
-          weight: 4,
-          opacity: 0.9,
+          weight: 3,
+          opacity: 0.85,
           dashArray: cp.approximate ? '7 7' : undefined,
         }).addTo(map)
         checkpointLines.current.set(cp.id, p)
       }
-      // Los extremos.
+      // Los extremos: solo en la checada seleccionada.
       const endMarkers = checkpointEnds.current.get(cp.id)
-      if (endMarkers) {
+      if (!isSelected) {
+        if (endMarkers) {
+          for (const em of endMarkers) em.remove()
+          checkpointEnds.current.delete(cp.id)
+        }
+      } else if (endMarkers) {
         if (ends) {
           endMarkers[0].setLatLng(ends[0])
           endMarkers[1].setLatLng(ends[1])
@@ -545,7 +489,7 @@ export default function UnitMap({
         })
         checkpointEnds.current.set(cp.id, created)
       }
-      // El punto del centro (arrastrable: mueve toda la línea).
+      // El círculo numerado del centro (arrastrable: mueve toda la línea).
       const existing = checkpointMarkers.current.get(cp.id)
       if (existing) {
         existing.setLatLng([cp.lat, cp.lng])
@@ -555,7 +499,9 @@ export default function UnitMap({
           else existing.dragging.disable()
         }
         existing.unbindPopup()
-        if (canDeleteRef.current) existing.bindPopup(() => deletePopupContent(cp.name))
+        if (!checkpointClickCallback.current) {
+          existing.bindPopup(() => namePopupContent(cp.name))
+        }
       } else {
         const marker = L.marker([cp.lat, cp.lng], {
           icon: checkpointIcon(cp),
@@ -584,25 +530,21 @@ export default function UnitMap({
           }
         })
         marker.on('dragend', () => {
+          lastDragEnd.current.set(cp.id, Date.now())
           const ll = marker.getLatLng()
           const lat = Number(ll.lat.toFixed(6))
           const lng = Number(ll.lng.toFixed(6))
           dragCallback.current(cp.id, lat, lng)
         })
-        // Popup con el botón para quitar el punto (solo el dueño).
-        if (canDeleteRef.current) {
-          marker.bindPopup(() => deletePopupContent(cp.name))
-          marker.on('popupopen', (e) => {
-            const btn = e.popup
-              .getElement()
-              ?.querySelector<HTMLButtonElement>('.um-popup-delete')
-            if (btn) {
-              btn.onclick = () => {
-                deleteCallback.current?.(cp.id, cp.name)
-                map.closePopup()
-              }
-            }
-          })
+        // Tocar la checada: el dueño abre su sheet de edición (Home
+        // decide si el estado lo permite); sin callback, popup con el
+        // nombre. El toque justo después de arrastrar no cuenta.
+        marker.on('click', () => {
+          if (Date.now() - (lastDragEnd.current.get(cp.id) ?? 0) < 350) return
+          checkpointClickCallback.current?.(cp.id)
+        })
+        if (!checkpointClickCallback.current) {
+          marker.bindPopup(() => namePopupContent(cp.name))
         }
         marker.addTo(map)
         checkpointMarkers.current.set(cp.id, marker)
@@ -618,11 +560,11 @@ export default function UnitMap({
         checkpointEnds.current.delete(id)
       }
     }
-  }, [map, checkpoints, canDrag, canDelete])
+  }, [map, checkpoints, canDrag, selectedCheckpointId, onCheckpointClick])
 
   // Sincronizar bases de referencia (CENTRAL / destino): un cuadro azul
   // por lugar. No se arrastran directo (se movían sin querer al
-  // desplazar el mapa): el dueño toca una base, elige Editar y solo
+  // desplazar el mapa): el dueño toca una base, se abre su sheet y solo
   // entonces esa base es arrastrable; el movimiento solo vive en
   // pantalla hasta Guardar. Al guardar se actualizan todas las filas
   // con ese nombre.
@@ -645,8 +587,8 @@ export default function UnitMap({
           icon: baseIcon(base),
           draggable: isEditing,
         })
-        // Tocar una base abre su diálogo de edición (solo el dueño y
-        // fuera de los modos de agregar punto / base / recorrido).
+        // Tocar una base abre su sheet de edición (solo el dueño y
+        // fuera de los modos de mapa; Home confirma el estado limpio).
         marker.on('click', () => {
           if (!canEditBasesRef.current || placingRef.current) return
           baseClickCallback.current?.(base.name)
@@ -717,9 +659,9 @@ export default function UnitMap({
     }
   }, [map, routePaths])
 
-  // Sincronizar el borrador del recorrido que se está marcando:
-  // polilínea punteada + un marcador arrastrable por punto (con popup
-  // para quitarlo).
+  // Sincronizar el borrador del recorrido que se está trazando:
+  // polilínea azul continua + un marcador arrastrable por punto.
+  // Tocar un punto lo quita; arrastrarlo lo mueve.
   useEffect(() => {
     if (!map) return
     const line = draftLine.current
@@ -738,7 +680,6 @@ export default function UnitMap({
         color: '#2563eb',
         weight: 3,
         opacity: 0.9,
-        dashArray: '2 6',
       })
       created.addTo(map)
       draftLine.current = created
@@ -756,22 +697,16 @@ export default function UnitMap({
           draggable: true,
         })
         marker.on('dragend', () => {
+          lastDragEnd.current.set(`draft-${index}`, Date.now())
           const ll = marker.getLatLng()
           const lat = Number(ll.lat.toFixed(6))
           const lng = Number(ll.lng.toFixed(6))
           draftDragCallback.current?.(index, lat, lng)
         })
-        marker.bindPopup(() => deletePopupContent(`Punto ${index + 1}`))
-        marker.on('popupopen', (e) => {
-          const btn = e.popup
-            .getElement()
-            ?.querySelector<HTMLButtonElement>('.um-popup-delete')
-          if (btn) {
-            btn.onclick = () => {
-              draftDeleteCallback.current?.(index)
-              map.closePopup()
-            }
-          }
+        // Tocar el punto lo quita (el toque tras arrastrar no cuenta).
+        marker.on('click', () => {
+          if (Date.now() - (lastDragEnd.current.get(`draft-${index}`) ?? 0) < 350) return
+          draftDeleteCallback.current?.(index)
         })
         marker.addTo(map)
         draftMarkers.current.set(index, marker)
@@ -788,59 +723,6 @@ export default function UnitMap({
   return (
     <div className={`unit-map-wrap${placing ? ' unit-map-wrap--placing' : ''}`}>
       <div ref={containerRef} className="unit-map" aria-label="Mapa de unidades en vivo" />
-      <div className="um-layers" role="group" aria-label="Capa del mapa">
-        {MAP_LAYERS.map((l) => (
-          <button
-            key={l.id}
-            type="button"
-            className={`um-layer-btn${l.id === layerId ? ' um-layer-btn--on' : ''}`}
-            onClick={() => onLayerChange(l.id)}
-            aria-pressed={l.id === layerId}
-          >
-            {l.label}
-          </button>
-        ))}
-      </div>
-      {placing && (
-        <div className="um-place-hint">Toca el mapa para ubicar el punto nuevo</div>
-      )}
-      {baseEdit && baseEdit.status !== 'idle' && (
-        <div className="um-base-dialog" role="dialog" aria-label={`Base ${baseEdit.name}`}>
-          <b>Base {baseEdit.name}</b>
-          {baseEdit.status === 'editing' ? (
-            <span>Arrastra la base a su lugar y luego toca Guardar</span>
-          ) : (
-            <span>¿Qué quieres hacer con esta base?</span>
-          )}
-          <div className="um-base-dialog-row">
-            {baseEdit.status === 'selected' && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => onBaseEditStart?.(baseEdit.name)}
-              >
-                Editar
-              </button>
-            )}
-            {baseEdit.status === 'editing' && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => onBaseSave?.(baseEdit.name)}
-              >
-                Guardar
-              </button>
-            )}
-            <button type="button" className="btn btn-ghost" onClick={() => onBaseCancel?.()}>
-              Cancelar
-            </button>
-          </div>
-          <BaseCoordsField
-            key={baseEdit.name}
-            onLocate={(coords) => onBaseCoords?.(baseEdit.name, coords)}
-          />
-        </div>
-      )}
     </div>
   )
 }

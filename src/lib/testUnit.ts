@@ -196,13 +196,17 @@ export function testUnitCrossing(
   })
   if (!pending || pending.expected.expectedAt === null) return null
   const delta = deltaMinutes(pending.expected.expectedAt, pending.crossedAt)
-  const status = classifyCheckin(delta)
+  // La clasificación usa la tolerancia del punto (migración 0007);
+  // sin ella, la de siempre (±3).
+  const toleranceMin = pending.expected.checkpoint.tolerance_min
+  const status = classifyCheckin(delta, toleranceMin)
   const notice = formatCrossingNotice(
     run.displayName,
     pending.expected.checkpoint.name,
     pending.crossedAt,
     pending.expected.expectedAt,
     pending.expected.departure,
+    toleranceMin,
   )
   const record: TestCheckin = {
     id: `test-${run.unitId}-${pending.expected.checkpoint.id}-1`,
@@ -241,4 +245,18 @@ export function testUnitLegEvent(
     return 'complete'
   }
   return null
+}
+
+/** Estado resumido de las unidades de prueba para la leyenda del
+ *  Tablero compacto: "Prueba: sin iniciar", "Prueba: 3 en curso",
+ *  "Prueba: en pausa" o "Prueba: terminada". */
+export function testRunSummary(
+  runs: { finished: boolean }[],
+  paused: boolean,
+): string {
+  if (runs.length === 0) return 'Prueba: sin iniciar'
+  const active = runs.filter((r) => !r.finished).length
+  if (active === 0) return 'Prueba: terminada'
+  if (paused) return 'Prueba: en pausa'
+  return `Prueba: ${active} en curso`
 }

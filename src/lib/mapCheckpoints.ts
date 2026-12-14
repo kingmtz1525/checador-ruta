@@ -11,6 +11,9 @@ import type { Checkpoint } from './checador'
 export interface ResolvedMapCheckpoint {
   id: string
   name: string
+  /** Número del punto dentro de su ruta y sentido (el círculo del
+   *  mapa lo muestra; la migración 0007 numeró las existentes 1..n). */
+  orderIndex: number
   lat: number
   lng: number
   bearingDeg: number | null
@@ -25,6 +28,7 @@ export function toMapCheckpoint(c: Checkpoint): ResolvedMapCheckpoint | null {
   return {
     id: c.id,
     name: c.name,
+    orderIndex: c.order_index,
     lat: res.lat,
     lng: res.lng,
     bearingDeg: c.bearing_deg ?? null,

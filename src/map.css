@@ -1,15 +1,17 @@
-/* Estilos del mapa del Tablero (Leaflet + OpenStreetMap). Vive aparte de
- * index.css para no tocar el rediseño visual que se hace en paralelo. */
+/* Estilos del mapa del Tablero (Leaflet + OpenStreetMap). Los controles
+ * flotantes, el banner de modo, la barra de trazo y los sheets viven en
+ * index.css; aquí solo el mapa y sus marcadores. */
 
 .unit-map-wrap {
   position: relative;
+  height: 100%;
 }
 
 .unit-map {
-  height: 420px;
+  height: 100%;
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
   background: #e8eef2;
   z-index: 0;
@@ -19,53 +21,14 @@
   cursor: crosshair;
 }
 
-/* Selector de capa (satélite Esri / calles OSM), arriba a la derecha. */
-.um-layers {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 500;
-  display: flex;
-  gap: 0;
-  border-radius: 8px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  box-shadow: 0 1px 5px rgb(0 0 0 / 0.25);
-}
-
-.um-layer-btn {
-  border: 0;
-  background: rgb(255 255 255 / 0.92);
-  color: var(--ink);
+.unit-map .leaflet-container {
+  height: 100%;
+  width: 100%;
   font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  padding: 0.45rem 0.6rem;
-  cursor: pointer;
 }
 
-.um-layer-btn--on {
-  background: var(--accent);
-  color: #fff;
-}
-
-/* Aviso del modo "agregar punto", abajo en el centro del mapa. */
-.um-place-hint {
-  position: absolute;
-  left: 50%;
-  bottom: 12px;
-  transform: translateX(-50%);
-  z-index: 500;
-  padding: 0.4rem 0.7rem;
-  border-radius: 8px;
-  background: rgb(15 23 42 / 0.88);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-/* Marcador del punto nuevo pendiente de confirmar. */
+/* Marcador del punto nuevo pendiente de confirmar (mientras su sheet
+ * está abierto). */
 .um-pending {
   padding: 2px 8px;
   border-radius: 999px;
@@ -78,7 +41,7 @@
   box-shadow: 0 1px 5px rgb(0 0 0 / 0.4);
 }
 
-/* Popup de una meta: nombre y botón para quitar el punto. */
+/* Popup con el nombre de una checada (para quien no la edita). */
 .um-popup {
   display: flex;
   flex-direction: column;
@@ -89,24 +52,6 @@
 
 .um-popup-title {
   font-size: 14px;
-}
-
-.um-popup-delete {
-  border: 0;
-  background: none;
-  padding: 0;
-  color: var(--err);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
-.unit-map .leaflet-container {
-  height: 100%;
-  width: 100%;
-  font: inherit;
 }
 
 /* Marcador de unidad: círculo con su número; el color es su estado del
@@ -143,9 +88,8 @@
   background: #64748b;
 }
 
-/* Unidad de prueba (PRUEBA): morada, claramente distinta de las
- * unidades del rol del día. Hoy cada ruta lleva su propio color
- * (azul, gris o naranja) con style inline; el morado queda de respaldo. */
+/* Unidad de prueba (PRUEBA): cada ruta lleva su propio color (azul,
+ * gris o naranja) con style inline; el morado queda de respaldo. */
 .um-unit--prueba {
   background: #7c3aed;
 }
@@ -194,51 +138,37 @@
   cursor: grabbing;
 }
 
-/* Punto de checada: un punto sobre la línea, con el nombre del punto
- * debajo. */
-.um-cp-wrap {
+/* Checada intermedia: círculo numerado ámbar (número = orden en su
+ * ruta y sentido), sin etiqueta de nombre para que nada se encime.
+ * La aproximada lleva el borde punteado. */
+.um-cp-num {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  width: 90px;
-  margin-left: -45px;
-  margin-top: -7px;
-  pointer-events: none;
-}
-
-.um-cp-dot {
-  width: 12px;
-  height: 12px;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 2px solid #fff;
-  background: #b45309;
+  background: #f59e0b;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+  color: #451a03;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: grab;
 }
 
-.um-cp-label {
-  margin-top: 2px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgb(255 255 255 / 0.92);
-  border: 1px solid var(--line);
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
+.um-cp-num:active {
+  cursor: grabbing;
 }
 
-.um-cp-label--approx {
+.um-cp-num--approx {
+  background: #fcd34d;
   border-style: dashed;
-  color: var(--muted);
 }
 
-.um-cp-label--approx::after {
-  content: ' (aprox.)';
-  font-weight: 400;
-}
-
-/* Extremo de la línea de checada: punto arrastrable para girar o
- * alargar la línea. */
+/* Extremo de la línea de checada (solo en la seleccionada): punto
+ * arrastrable para girar o alargar la línea. */
 .um-line-end {
   width: 14px;
   height: 14px;
@@ -253,9 +183,9 @@
   cursor: grabbing;
 }
 
-/* Marcador de una base (CENTRAL / destino): un cuadro azul con
- *  nombre, distinto de los puntos de checada y de las unidades
- *  (círculos). La aproximada lleva el cuadro punteado. */
+/* Marcador de una base (CENTRAL / destino): cuadro azul con su nombre
+ * en halo blanco, distinto de las checadas y las unidades (círculos).
+ * La aproximada lleva el cuadro punteado. */
 .um-base-wrap {
   display: flex;
   flex-direction: column;
@@ -267,8 +197,8 @@
 }
 
 .um-base-dot {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 3px;
   border: 2px solid #fff;
   background: #1d4ed8;
@@ -282,155 +212,35 @@
 
 .um-base-label {
   margin-top: 2px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgb(255 255 255 / 0.92);
-  border: 1px solid var(--line);
-  color: var(--ink);
+  padding: 0 2px;
+  color: #1e3a8a;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
+  line-height: 1.3;
   white-space: nowrap;
+  text-shadow:
+    0 0 3px #fff,
+    0 0 3px #fff,
+    0 0 5px #fff,
+    1px 1px 2px #fff,
+    -1px -1px 2px #fff;
 }
 
-/* Diálogo de edición de una base, flotando abajo en el mapa: no tapa
- *  el mapa para poder arrastrar la base mientras está abierto. */
-.um-base-dialog {
-  position: absolute;
-  left: 50%;
-  bottom: 12px;
-  transform: translateX(-50%);
-  z-index: 500;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  align-items: center;
-  max-width: calc(100% - 20px);
-  padding: 0.6rem 0.8rem;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: rgb(255 255 255 / 0.97);
-  box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);
-  font-size: 13px;
-  text-align: center;
-}
-
-.um-base-dialog-row {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-/* Campo de coordenadas de Google Maps dentro del diálogo de base. */
-.um-base-coords {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  width: 100%;
-  border-top: 1px solid var(--line);
-  padding-top: 0.5rem;
-  text-align: left;
-}
-
-.um-base-coords-label {
-  font-weight: 700;
-  font-size: 12px;
-}
-
-.um-base-coords-row {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.um-base-coords-row input {
-  flex: 1;
-  min-width: 0;
-}
-
-.um-base-coords-help {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.um-base-coords-error {
-  font-size: 12px;
-  color: var(--err);
-  font-weight: 600;
-}
-
-/* Mapa completo: overlay fijo a toda la pantalla. El mapa llena el
- * espacio que queda bajo la cabecera. */
+/* Mapa completo: overlay fijo a toda la pantalla; el mapa y sus
+ * controles flotantes llenan la vista. */
 .map-full-overlay {
   position: fixed;
   inset: 0;
   z-index: 100;
   display: flex;
   flex-direction: column;
+  gap: 0.5rem;
   background: var(--bg);
+  padding: calc(env(safe-area-inset-top) + 0.5rem) 0.5rem
+    calc(env(safe-area-inset-bottom) + 0.5rem);
 }
 
-.map-full-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  padding: 0.6rem 0.8rem;
-  border-bottom: 1px solid var(--line);
-  background: var(--card);
-}
-
-.map-full-head h2 {
-  margin: 0;
-}
-
-.map-full-body {
+.map-full-overlay .tablero-mapwrap {
   flex: 1;
   min-height: 0;
-  padding: 0.6rem;
-}
-
-.map-full-body .unit-map-wrap {
-  height: 100%;
-}
-
-.map-full-body .unit-map {
-  height: 100%;
-}
-
-/* Leyenda y aviso del mapa, en el Tablero. */
-.map-bar {
-  display: flex;
-  gap: 0.6rem;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.map-legend {
-  display: flex;
-  gap: 0.9rem;
-  flex-wrap: wrap;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.map-legend .dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  margin-right: 0.25rem;
-  vertical-align: baseline;
-}
-
-.map-notice {
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--accent);
-  border-radius: 8px;
-  background: var(--card);
-  padding: 0.5rem 0.7rem;
-  font-weight: 600;
-}
-
-.map-notice--late {
-  border-left-color: var(--err);
 }

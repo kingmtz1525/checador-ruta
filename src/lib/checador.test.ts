@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addMinutesToTime,
   checkpointDeleteBlockReason,
+  clampToleranceMin,
   classifyCheckin,
   combineDateTime,
   daysUntil,
@@ -16,6 +17,7 @@ import {
   permitStatus,
   roundLabel,
   sheetTimeTo24h,
+  shortDateLabel,
   timeLabel,
   todayLocal,
   withinRadius,
@@ -298,5 +300,38 @@ describe('checkpointDeleteBlockReason (quitar un punto con historia)', () => {
     expect(checkpointDeleteBlockReason(1, 'BRAVO')).toContain('1 checada registrada')
     expect(checkpointDeleteBlockReason(1, 'BRAVO')).toContain('BRAVO')
     expect(checkpointDeleteBlockReason(3, 'CHURUBUSCO')).toContain('3 checadas registradas')
+  })
+})
+
+describe('shortDateLabel (fecha corta de la cabecera)', () => {
+  it('lunes 14 de diciembre de 2026 → "Lun, 14 dic"', () => {
+    expect(shortDateLabel(new Date(2026, 11, 14))).toBe('Lun, 14 dic')
+  })
+
+  it('domingo y miércoles llevan su acento', () => {
+    // 2026-12-13 es domingo; 2026-12-16 es miércoles.
+    expect(shortDateLabel(new Date(2026, 11, 13))).toBe('Dom, 13 dic')
+    expect(shortDateLabel(new Date(2026, 11, 16))).toBe('Mié, 16 dic')
+  })
+
+  it('enero se abrevia ene', () => {
+    // 2027-01-01 es viernes.
+    expect(shortDateLabel(new Date(2027, 0, 1))).toBe('Vie, 1 ene')
+  })
+})
+
+describe('clampToleranceMin (tolerancia por checada)', () => {
+  it('sin valor cae a la tolerancia por defecto (±3)', () => {
+    expect(clampToleranceMin(undefined)).toBe(3)
+    expect(clampToleranceMin(null)).toBe(3)
+    expect(clampToleranceMin(Number.NaN)).toBe(3)
+  })
+
+  it('recorta a 0..30 y redondea', () => {
+    expect(clampToleranceMin(0)).toBe(0)
+    expect(clampToleranceMin(2)).toBe(2)
+    expect(clampToleranceMin(-5)).toBe(0)
+    expect(clampToleranceMin(45)).toBe(30)
+    expect(clampToleranceMin(2.6)).toBe(3)
   })
 })

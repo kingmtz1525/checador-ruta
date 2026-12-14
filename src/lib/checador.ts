@@ -152,6 +152,11 @@ export interface Base {
   side: BaseSide
   lat: number | null
   lng: number | null
+  /** Radio de geocerca en metros: dentro de él la unidad "está en la
+   *  base" y al salir se detecta la salida por GPS. Columna de la
+   *  migración 0007 (default 100); antes de aplicarla llega undefined
+   *  y se usa 100. */
+  radius_m?: number
   created_at: string
 }
 
@@ -179,6 +184,10 @@ export interface Checkpoint {
   /** Largo de la línea de checada en metros; NULL = 30 m. Igual que
    *  `bearing_deg`: columna de la migración 0004. */
   line_length_m: number | null
+  /** Tolerancia de "a tiempo" de ESTE punto, en minutos (±). Columna
+   *  de la migración 0007 (default 3); antes de aplicarla llega
+   *  undefined y se usa la tolerancia por defecto (±3). */
+  tolerance_min?: number
   created_at: string
 }
 
@@ -427,6 +436,15 @@ export interface ReportEntry {
 /** Tolerancia de "a tiempo" en minutos, configurable en la app. */
 export const DEFAULT_TOLERANCE_MIN = 3
 
+/** Tolerancia válida de una checada: entero entre 0 y 30 minutos; lo
+ *  que no sea un número cae a la tolerancia por defecto (±3). */
+export function clampToleranceMin(value: number | null | undefined): number {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return DEFAULT_TOLERANCE_MIN
+  }
+  return Math.min(30, Math.max(0, Math.round(value)))
+}
+
 /** Radio de la tierra en metros (para haversine). */
 const EARTH_RADIUS_M = 6371000
 
@@ -486,6 +504,28 @@ export function todayLocal(d = new Date()): string {
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
+}
+
+const SHORT_WEEKDAYS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
+const SHORT_MONTHS = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+]
+
+/** Fecha corta en español para la cabecera: "Lun, 14 dic" (día corto
+ *  con primera letra mayúscula, número y mes corto). */
+export function shortDateLabel(d = new Date()): string {
+  return `${SHORT_WEEKDAYS[d.getDay()]}, ${d.getDate()} ${SHORT_MONTHS[d.getMonth()]}`
 }
 
 /** Une fecha (YYYY-MM-DD) y hora (HH:MM) en un Date local. */

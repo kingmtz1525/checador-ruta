@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { haversineMeters } from './checador'
 import type { Base } from './checador'
 import { APPROX_CENTRAL, APPROX_CUAUTEPEC } from './gps'
-import { groupBasesByName, resolveBaseRowCoord, routeBaseCoords, spreadDestinoApprox } from './mapBases'
+import { buildMapBases, groupBasesByName, resolveBaseRowCoord, routeBaseCoords, spreadDestinoApprox } from './mapBases'
 
 function base(over: Partial<Base>): Base {
   return {
@@ -143,5 +143,43 @@ describe('routeBaseCoords', () => {
     expect(destino?.name).toBe('PEDREGAL')
     const d = haversineMeters(destino!.lat, destino!.lng, APPROX_CUAUTEPEC.lat, APPROX_CUAUTEPEC.lng)
     expect(d).toBeGreaterThan(200)
+  })
+})
+
+describe('radio de geocerca por base (migración 0007)', () => {
+  it('el grupo lleva el radius_m de sus filas; sin él, 100', () => {
+    expect(groupBasesByName([base({ radius_m: 30 })])[0].radiusM).toBe(30)
+    expect(groupBasesByName([base({})])[0].radiusM).toBe(100)
+  })
+
+  it('routeBaseCoords lleva el radio de cada base y 100 en el respaldo', () => {
+    const coords = routeBaseCoords([base({ radius_m: 50 })], 'route-1', 'CUAUTEPEC')
+    expect(coords.find((c) => c.side === 'central')?.radiusM).toBe(50)
+    expect(coords.find((c) => c.side === 'destino')?.radiusM).toBe(100)
+  })
+})
+
+describe('buildMapBases (marcadores del Tablero)', () => {
+  it('con filas guardadas agrupa por nombre', () => {
+    const list = buildMapBases([base({ lat: 20.09, lng: -98.36 })], [], null)
+    expect(list).toHaveLength(1)
+    expect(list[0].name).toBe('CENTRAL')
+    expect(list[0].approximate).toBe(false)
+  })
+
+  it('sin filas: CENTRAL + destinos aproximados de las rutas con rol', () => {
+    const list = buildMapBases([], ['CUAUTEPEC', 'CUAUTEPEC', 'PEDREGAL'], null)
+    expect(list.map((b) => b.name).sort()).toEqual(['CENTRAL', 'CUAUTEPEC', 'PEDREGAL'])
+    expect(list.every((b) => b.approximate)).toBe(true)
+  })
+
+  it('el borrador de edición mueve solo esa base en pantalla', () => {
+    const rows = [
+      base({ id: 'b-1', lat: 20.09, lng: -98.36 }),
+      base({ id: 'b-2', name: 'CUAUTEPEC', side: 'destino', lat: 20.05, lng: -98.33 }),
+    ]
+    const list = buildMapBases(rows, [], { name: 'CENTRAL', lat: 20.1, lng: -98.4 })
+    expect(list.find((b) => b.name === 'CENTRAL')).toMatchObject({ lat: 20.1, lng: -98.4 })
+    expect(list.find((b) => b.name === 'CUAUTEPEC')).toMatchObject({ lat: 20.05, lng: -98.33 })
   })
 })

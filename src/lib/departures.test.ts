@@ -418,3 +418,33 @@ describe('helpers de salidas', () => {
     )
   })
 })
+
+describe('findBaseExit con radio propio de la base (migración 0007)', () => {
+  it('con radio de 30 m, salir a 50 m ya cuenta como salida', () => {
+    const p50 = offsetLatLng(APPROX_CENTRAL.lat, APPROX_CENTRAL.lng, 0, 50)
+    expect(
+      findBaseExit({
+        prev: APPROX_CENTRAL,
+        lat: p50.lat,
+        lng: p50.lng,
+        base: { ...APPROX_CENTRAL, radiusM: 30 },
+      }),
+    ).toBe(true)
+    // Con el radio por defecto (100 m) ese mismo punto sigue dentro.
+    expect(
+      findBaseExit({ prev: APPROX_CENTRAL, lat: p50.lat, lng: p50.lng, base: APPROX_CENTRAL }),
+    ).toBe(false)
+  })
+
+  it('con radio de 150 m, a 120 m todavía está dentro', () => {
+    const p120 = offsetLatLng(APPROX_CENTRAL.lat, APPROX_CENTRAL.lng, 0, 120)
+    expect(
+      findBaseExit({
+        prev: APPROX_CENTRAL,
+        lat: p120.lat,
+        lng: p120.lng,
+        base: { ...APPROX_CENTRAL, radiusM: 150 },
+      }),
+    ).toBe(false)
+  })
+})

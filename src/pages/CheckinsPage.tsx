@@ -163,6 +163,8 @@ export default function CheckinsPage({ userId, level }: { userId: string; level:
         expected: e.expectedAt,
         actual: specialStatus ? null : new Date(),
         source: 'manual',
+        // La clasificación usa la tolerancia del punto (migración 0007).
+        toleranceMin: e.checkpoint.tolerance_min,
         specialStatus: specialStatus || null,
         note: note[key] ?? '',
       })
@@ -354,7 +356,8 @@ export default function CheckinsPage({ userId, level }: { userId: string; level:
                             )}
                             {c && c.delta_minutes !== null && (
                               <span>
-                                Diferencia: <b>{deltaLabel(c.delta_minutes)}</b>
+                                Diferencia:{' '}
+                                <b>{deltaLabel(c.delta_minutes, e.checkpoint.tolerance_min)}</b>
                               </span>
                             )}
                             {c && (
