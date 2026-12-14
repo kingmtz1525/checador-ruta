@@ -340,8 +340,9 @@ export default function UnitMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Capa base del mapa (satélite híbrido o calles de OSM): se cambia
-  // sin recrear el mapa. Home la recuerda en localStorage.
+  // Capa base del mapa (satélite híbrido o calles, retina con llave
+  // de MapTiler): se cambia sin recrear el mapa. Home la recuerda en
+  // localStorage.
   useEffect(() => {
     if (!map) return
     const old = tileLayerRef.current
@@ -350,6 +351,8 @@ export default function UnitMap({
     const layer = L.tileLayer(def.url, {
       maxZoom: def.maxZoom,
       attribution: def.attribution,
+      tileSize: def.tileSize,
+      zoomOffset: def.zoomOffset,
     })
     layer.addTo(map)
     tileLayerRef.current = layer

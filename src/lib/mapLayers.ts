@@ -1,17 +1,27 @@
-// Capas del mapa del Tablero: solo 2.
+// Capas del mapa del Tablero: solo 2, ambas retina con llave.
 // - 'maptiler-satelite' ("Satélite", híbrido de MapTiler Cloud: el
 //   satélite CON los nombres de las calles, por defecto). Necesita la
 //   llave del plan Free (variable VITE_MAPTILER_KEY); sin llave no se
 //   ofrece, porque sin llave las teselas no cargan.
-// - 'calles' ("Calles OSM", OpenStreetMap, gratis sin llave y siempre
-//   funciona).
-// Fuera de la lista: 'maptiler-calles' (Calles de MapTiler), el
-// satélite sin nombres y 'claro' de CartoDB (quedó rota: ahora exige
-// llave y el mapa salía en blanco con "API KEY REQUIRED").
+// - 'calles' ("Calles", estilo Streets v2 de MapTiler, claro y nítido
+//   como Google Maps). Sin llave cae a OpenStreetMap ("Calles OSM"),
+//   gratis y siempre funciona, aunque más borroso y grisáceo.
+// Teselas retina: MapTiler sirve teselas de 512 px (sin el segmento
+// /256/ en la URL) y con "@2x" las manda de 1024 px; en Leaflet van
+// con tileSize 512 y zoomOffset -1, así los nombres quedan de tamaño
+// normal y la imagen con el doble de densidad (nítida en el teléfono).
+// Ojo: el patrón /256/...@2x.png con tileSize 512 daría nombres al
+// doble de tamaño y densidad normal; no usarlo. Verificado contra la
+// API real el 2026-12-14 (calles @2x = 1024×1024 PNG, híbrido @2x =
+// 1024×1024 JPEG, misma extensión que la tesela sin @2x).
+// Fuera de la lista: el satélite sin nombres y 'claro' de CartoDB
+// (quedó rota: ahora exige llave y el mapa salía en blanco con
+// "API KEY REQUIRED").
 // La elección del usuario se recuerda en localStorage y se respeta;
 // un valor guardado viejo (claro, maptiler-calles o el satélite sin
 // nombres) cae al valor por defecto para que nadie se quede con una
-// capa rota o inexistente.
+// capa rota o inexistente. Los ids no cambian ('maptiler-satelite' y
+// 'calles') para no romper la preferencia guardada.
 
 export type MapLayerId = 'maptiler-satelite' | 'calles'
 
@@ -21,6 +31,10 @@ export interface MapLayerDef {
   url: string
   attribution: string
   maxZoom: number
+  /** Tamaño de tesela para Leaflet: 512 en MapTiler, 256 en OSM. */
+  tileSize: number
+  /** Desfase de zoom para Leaflet: -1 en MapTiler, 0 en OSM. */
+  zoomOffset: number
 }
 
 const MAPTILER_ATTRIBUTION =
@@ -32,6 +46,8 @@ const CALLES_OSM: MapLayerDef = {
   url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   maxZoom: 19,
+  tileSize: 256,
+  zoomOffset: 0,
 }
 
 /** Llave de MapTiler Cloud (plan Free), o undefined si no está puesta. */
@@ -47,8 +63,9 @@ export function defaultMapLayerIdForKey(key: string | undefined | null): MapLaye
 
 /**
  * Capas disponibles para una llave (pura, testeable). Con llave: el
- * satélite híbrido de MapTiler y las calles de OSM. Sin llave: solo
- * las calles de OSM (el híbrido no carga sin llave).
+ * satélite híbrido y las calles Streets v2 de MapTiler, ambas retina
+ * (@2x, tileSize 512, zoomOffset -1). Sin llave: solo las calles de
+ * OSM (MapTiler no carga sin llave).
  */
 export function mapLayersForKey(key: string | undefined | null): MapLayerDef[] {
   if (!key) return [CALLES_OSM]
@@ -56,11 +73,21 @@ export function mapLayersForKey(key: string | undefined | null): MapLayerDef[] {
     {
       id: 'maptiler-satelite',
       label: 'Satélite',
-      url: `https://api.maptiler.com/maps/hybrid/{z}/{x}/{y}.jpg?key=${key}`,
+      url: `https://api.maptiler.com/maps/hybrid/{z}/{x}/{y}@2x.jpg?key=${key}`,
       attribution: MAPTILER_ATTRIBUTION,
       maxZoom: 20,
+      tileSize: 512,
+      zoomOffset: -1,
     },
-    CALLES_OSM,
+    {
+      id: 'calles',
+      label: 'Calles',
+      url: `https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}@2x.png?key=${key}`,
+      attribution: MAPTILER_ATTRIBUTION,
+      maxZoom: 20,
+      tileSize: 512,
+      zoomOffset: -1,
+    },
   ]
 }
 

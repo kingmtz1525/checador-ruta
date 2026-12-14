@@ -13,22 +13,32 @@ import {
 const KEY = 'LLAVE-DE-PRUEBA'
 
 describe('capas del mapa con llave de MapTiler', () => {
-  it('hay solo 2 capas: el satélite híbrido de MapTiler y las calles de OSM', () => {
+  it('hay solo 2 capas retina: satélite híbrido y calles Streets v2 de MapTiler', () => {
     const layers = mapLayersForKey(KEY)
     expect(layers).toHaveLength(2)
     expect(layers.map((l) => l.id)).toEqual(['maptiler-satelite', 'calles'])
     const byId = new Map(layers.map((l) => [l.id, l]))
     expect(byId.get('maptiler-satelite')?.label).toBe('Satélite')
     expect(byId.get('maptiler-satelite')?.url).toBe(
-      `https://api.maptiler.com/maps/hybrid/{z}/{x}/{y}.jpg?key=${KEY}`,
+      `https://api.maptiler.com/maps/hybrid/{z}/{x}/{y}@2x.jpg?key=${KEY}`,
     )
     expect(byId.get('maptiler-satelite')?.attribution).toContain('MapTiler')
-    expect(byId.get('calles')?.label).toBe('Calles OSM')
-    expect(byId.get('calles')?.url).toContain('tile.openstreetmap.org')
+    expect(byId.get('maptiler-satelite')?.attribution).toContain('OpenStreetMap')
+    expect(byId.get('calles')?.label).toBe('Calles')
+    expect(byId.get('calles')?.url).toBe(
+      `https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}@2x.png?key=${KEY}`,
+    )
+    expect(byId.get('calles')?.attribution).toContain('MapTiler')
     expect(byId.get('calles')?.attribution).toContain('OpenStreetMap')
     for (const l of layers) {
       expect(l.url).toContain('{z}')
-      expect(l.url).not.toContain('streets-v2')
+      expect(l.url).toContain('@2x')
+      // Retina MapTiler: tesela 512 con zoomOffset -1 (el @2x manda
+      // 1024 px; el patrón /256/@2x con 512 daría nombres dobles).
+      expect(l.url).not.toContain('/256/')
+      expect(l.tileSize).toBe(512)
+      expect(l.zoomOffset).toBe(-1)
+      expect(l.maxZoom).toBe(20)
       expect(l.url).not.toContain('cartocdn')
       expect(l.url).not.toContain('arcgisonline')
       expect(l.attribution.length).toBeGreaterThan(0)
@@ -54,11 +64,14 @@ describe('capas del mapa con llave de MapTiler', () => {
 })
 
 describe('capas del mapa sin llave', () => {
-  it('sin llave solo se ofrece Calles OSM: el híbrido no carga sin llave', () => {
+  it('sin llave solo se ofrece Calles OSM 256: MapTiler no carga sin llave', () => {
     const layers = mapLayersForKey(undefined)
     expect(layers).toHaveLength(1)
     expect(layers[0].id).toBe('calles')
     expect(layers[0].label).toBe('Calles OSM')
+    expect(layers[0].url).toContain('tile.openstreetmap.org')
+    expect(layers[0].tileSize).toBe(256)
+    expect(layers[0].zoomOffset).toBe(0)
     expect(mapLayersForKey(null)).toHaveLength(1)
     expect(mapLayersForKey('')).toHaveLength(1)
   })
@@ -82,8 +95,9 @@ describe('capas del mapa sin llave', () => {
 })
 
 describe('capa guardada (localStorage)', () => {
-  // Vitest corre en node: no hay window ni llave de MapTiler en el
-  // entorno de tests, así que el default aquí es Calles OSM.
+  // Vitest corre en node: no hay window; la llave de MapTiler puede
+  // venir del .env local, así que estos tests no asumen un default
+  // fijo y comparan contra DEFAULT_MAP_LAYER_ID.
   afterEach(() => {
     vi.unstubAllGlobals()
   })
@@ -118,7 +132,10 @@ describe('capa guardada (localStorage)', () => {
   })
 
   it('mapLayerById devuelve la capa pedida y una válida si no existe', () => {
-    expect(mapLayerById('calles').label).toBe('Calles OSM')
+    // La etiqueta de 'calles' depende de la llave del entorno:
+    // 'Calles' (MapTiler) con llave, 'Calles OSM' sin ella.
+    expect(mapLayerById('calles').id).toBe('calles')
+    expect(['Calles', 'Calles OSM']).toContain(mapLayerById('calles').label)
     expect(mapLayerById('otra' as never).url).toContain('{z}')
     expect(MAP_LAYERS.length).toBeGreaterThanOrEqual(1)
     // parseMapLayer con el entorno se comporta como el de la llave del entorno.
