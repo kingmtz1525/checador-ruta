@@ -5,6 +5,10 @@ import {
   dayMonthLabel,
   docStatus,
   driverChangeLabel,
+  driverContextsLabel,
+  driverRouteIds,
+  driverUnits,
+  driversOfRoute,
   expiryLabel,
   filterUnits,
   formatPhone,
@@ -14,7 +18,9 @@ import {
   phoneDigits,
   substituteLabel,
   telHref,
+  unassignedDrivers,
   unitDocAlerts,
+  unitsOfRoute,
 } from './fleet'
 
 // Hoy fijo para los límites del semáforo: 14 dic 2026.
@@ -232,21 +238,21 @@ describe('filterUnits', () => {
   ]
 
   it('todas / activas / taller', () => {
-    expect(filterUnits(units, byId, 'todas', '', TODAY)).toHaveLength(3)
-    expect(filterUnits(units, byId, 'activas', '', TODAY).map((u) => u.id)).toEqual(['a'])
-    expect(filterUnits(units, byId, 'taller', '', TODAY).map((u) => u.id)).toEqual(['b'])
+    expect(filterUnits(units, byId, 'todas', '', null, TODAY)).toHaveLength(3)
+    expect(filterUnits(units, byId, 'activas', '', null, TODAY).map((u) => u.id)).toEqual(['a'])
+    expect(filterUnits(units, byId, 'taller', '', null, TODAY).map((u) => u.id)).toEqual(['b'])
   })
 
   it('documentos por vencer deja solo las que tienen alerta', () => {
-    expect(filterUnits(units, byId, 'documentos', '', TODAY).map((u) => u.id)).toEqual(['c'])
+    expect(filterUnits(units, byId, 'documentos', '', null, TODAY).map((u) => u.id)).toEqual(['c'])
   })
 
   it('busca por número, placas y chofer sin acentos', () => {
-    expect(filterUnits(units, byId, 'todas', 'eco-04', TODAY).map((u) => u.id)).toEqual(['a'])
-    expect(filterUnits(units, byId, 'todas', 'abc', TODAY).map((u) => u.id)).toEqual(['a'])
-    expect(filterUnits(units, byId, 'todas', 'jose', TODAY).map((u) => u.id)).toEqual(['a'])
-    expect(filterUnits(units, byId, 'todas', 'pedro', TODAY).map((u) => u.id)).toEqual(['b'])
-    expect(filterUnits(units, byId, 'todas', 'nadie', TODAY)).toEqual([])
+    expect(filterUnits(units, byId, 'todas', 'eco-04', null, TODAY).map((u) => u.id)).toEqual(['a'])
+    expect(filterUnits(units, byId, 'todas', 'abc', null, TODAY).map((u) => u.id)).toEqual(['a'])
+    expect(filterUnits(units, byId, 'todas', 'jose', null, TODAY).map((u) => u.id)).toEqual(['a'])
+    expect(filterUnits(units, byId, 'todas', 'pedro', null, TODAY).map((u) => u.id)).toEqual(['b'])
+    expect(filterUnits(units, byId, 'todas', 'nadie', null, TODAY)).toEqual([])
   })
 })
 
@@ -313,5 +319,111 @@ describe('driverChangeLabel', () => {
     expect(driverChangeLabel(change({ kind: 'suplente', to_driver_id: 'x' }), names)).toBe(
       'Suplente asignado',
     )
+  })
+})
+
+describe('choferes y unidades por ruta', () => {
+  // Juan: planta en CUAUTEPEC (ECO-04), suplente en PEDREGAL (ECO-07)
+  // y suplente también en CUAUTEPEC (ECO-11). Pedro: planta en
+  // PEDREGAL y en CUAUTEPEC. Luis: planta en una unidad sin ruta.
+  // María: sin unidad.
+  const juan = driver({ id: 'juan', name: 'Juan Pérez' })
+  const pedro = driver({ id: 'pedro', name: 'Pedro López' })
+  const luis = driver({ id: 'luis', name: 'Luis Díaz' })
+  const maria = driver({ id: 'maria', name: 'María Ruiz' })
+  const drivers = [juan, pedro, luis, maria]
+  const units = [
+    unit({ id: 'u1', unit_number: 'ECO-04', route_id: 'r-cua', driver_id: 'juan' }),
+    unit({
+      id: 'u2',
+      unit_number: 'ECO-07',
+      route_id: 'r-ped',
+      driver_id: 'pedro',
+      substitute_driver_id: 'juan',
+    }),
+    unit({ id: 'u3', unit_number: 'ECO-09', route_id: null, driver_id: 'luis' }),
+    unit({
+      id: 'u5',
+      unit_number: 'ECO-11',
+      route_id: 'r-cua',
+      status: 'taller',
+      driver_id: 'pedro',
+      substitute_driver_id: 'juan',
+    }),
+  ]
+
+  it('driverUnits: planta y suplente con su papel', () => {
+    expect(driverUnits('juan', units).map((c) => `${c.unit.id}:${c.role}`)).toEqual([
+      'u1:planta',
+      'u2:suplente',
+      'u5:suplente',
+    ])
+    expect(driverUnits('maria', units)).toEqual([])
+  })
+
+  it('driverRouteIds: rutas según sus unidades, sin repetir', () => {
+    expect(driverRouteIds('juan', units)).toEqual(['r-cua', 'r-ped'])
+    expect(driverRouteIds('pedro', units)).toEqual(['r-ped', 'r-cua'])
+    // Unidad sin ruta: no mete a su chofer en ninguna ruta.
+    expect(driverRouteIds('luis', units)).toEqual([])
+    expect(driverRouteIds('maria', units)).toEqual([])
+  })
+
+  it('driversOfRoute: planta en una ruta y suplente en otra aparece en ambas', () => {
+    const cua = driversOfRoute(drivers, units, 'r-cua')
+    expect(cua.map((r) => r.driver.id)).toEqual(['juan', 'pedro'])
+    // Juan tiene dos unidades en CUAUTEPEC: planta y suplente.
+    expect(cua[0].contexts.map((c) => `${c.unit.unit_number}:${c.role}`)).toEqual([
+      'ECO-04:planta',
+      'ECO-11:suplente',
+    ])
+    expect(cua[1].contexts.map((c) => c.unit.id)).toEqual(['u5'])
+
+    const ped = driversOfRoute(drivers, units, 'r-ped')
+    expect(ped.map((r) => r.driver.id)).toEqual(['juan', 'pedro'])
+    expect(ped[0].contexts[0].role).toBe('suplente')
+    expect(ped[1].contexts[0].role).toBe('planta')
+
+    // Luis (unidad sin ruta) y María (sin unidad) no salen en ninguna.
+    expect(driversOfRoute(drivers, units, 'r-rin')).toEqual([])
+  })
+
+  it('unassignedDrivers: solo quien no tiene unidad', () => {
+    expect(unassignedDrivers(drivers, units).map((d) => d.id)).toEqual(['maria'])
+  })
+
+  it('unitsOfRoute: solo las de la ruta', () => {
+    expect(unitsOfRoute(units, 'r-cua').map((u) => u.id)).toEqual(['u1', 'u5'])
+    expect(unitsOfRoute(units, 'r-ped').map((u) => u.id)).toEqual(['u2'])
+    expect(unitsOfRoute(units, 'r-jal')).toEqual([])
+  })
+
+  it('driverContextsLabel: línea de contexto con unidad y papel', () => {
+    const cua = driversOfRoute(drivers, units, 'r-cua')
+    expect(driverContextsLabel(cua[0].contexts)).toBe(
+      'ECO-04 · de planta, ECO-11 · suplente',
+    )
+    expect(driverContextsLabel(cua[1].contexts)).toBe('ECO-11 · de planta')
+  })
+
+  it('filterUnits combina ruta + estado + búsqueda', () => {
+    const byId = new Map(drivers.map((d) => [d.id, d]))
+    expect(filterUnits(units, byId, 'todas', '', 'r-cua', TODAY).map((u) => u.id)).toEqual([
+      'u1',
+      'u5',
+    ])
+    expect(filterUnits(units, byId, 'taller', '', 'r-cua', TODAY).map((u) => u.id)).toEqual([
+      'u5',
+    ])
+    expect(filterUnits(units, byId, 'activas', '', 'r-cua', TODAY).map((u) => u.id)).toEqual([
+      'u1',
+    ])
+    // La búsqueda no se sale de la ruta elegida.
+    expect(filterUnits(units, byId, 'todas', 'eco-04', 'r-ped', TODAY)).toEqual([])
+    expect(filterUnits(units, byId, 'todas', 'juan', 'r-ped', TODAY).map((u) => u.id)).toEqual([
+      'u2',
+    ])
+    // Sin ruta elegida (null) salen todas, incluida la unidad sin ruta.
+    expect(filterUnits(units, byId, 'todas', '', null, TODAY)).toHaveLength(4)
   })
 })

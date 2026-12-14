@@ -1,7 +1,8 @@
 // Módulo Unidades (solo dueño): flotilla con ruta asignada, chofer de
 // planta, suplente temporal y alertas de documentos por vencer.
-// Filtros por estado, buscador y sheets de alta/edición y de cambio
-// de chofer. "Ver detalle" lleva a /unidades/:id.
+// Filtros por ruta y por estado (se combinan), buscador y sheets de
+// alta/edición y de cambio de chofer. "Ver detalle" lleva a
+// /unidades/:id.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -22,6 +23,7 @@ import {
   SearchIcon,
   UnitFormSheet,
 } from '../components/FleetSheets'
+import { orderRouteTabs } from '../lib/routeTabs'
 
 type Sheet = { kind: 'nueva' } | { kind: 'cambiar'; unit: Unit } | null
 
@@ -33,6 +35,8 @@ export default function UnitsPage({ userId }: { userId: string }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState<UnitFilter>('todas')
+  /** Ruta elegida en los chips: 'todas' o el id de una ruta. */
+  const [routeSel, setRouteSel] = useState<string>('todas')
   const [query, setQuery] = useState('')
   const [sheet, setSheet] = useState<Sheet>(null)
 
@@ -56,9 +60,13 @@ export default function UnitsPage({ userId }: { userId: string }) {
 
   const driversById = useMemo(() => new Map(drivers.map((d) => [d.id, d])), [drivers])
   const routesById = useMemo(() => new Map(routes.map((r) => [r.id, r])), [routes])
+  const orderedRoutes = useMemo(() => orderRouteTabs(routes), [routes])
+  // Si la ruta elegida ya no existe, se vuelve a "Todas".
+  const selRouteId =
+    routeSel !== 'todas' && routes.some((r) => r.id === routeSel) ? routeSel : null
   const visible = useMemo(
-    () => filterUnits(units, driversById, filter, query),
-    [units, driversById, filter, query],
+    () => filterUnits(units, driversById, filter, query, selRouteId),
+    [units, driversById, filter, query, selRouteId],
   )
 
   function closeAndReload() {
@@ -99,6 +107,30 @@ export default function UnitsPage({ userId }: { userId: string }) {
             onClick={() => setFilter(f.value)}
           >
             {f.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="filter-chips" role="tablist" aria-label="Filtrar unidades por ruta">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={selRouteId === null}
+          className={`filter-chip${selRouteId === null ? ' filter-chip--on' : ''}`}
+          onClick={() => setRouteSel('todas')}
+        >
+          Todas
+        </button>
+        {orderedRoutes.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            role="tab"
+            aria-selected={selRouteId === r.id}
+            className={`filter-chip${selRouteId === r.id ? ' filter-chip--on' : ''}`}
+            onClick={() => setRouteSel(r.id)}
+          >
+            {r.name}
           </button>
         ))}
       </div>

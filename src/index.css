@@ -1626,6 +1626,15 @@ button.chip { font: inherit; cursor: pointer; }
   font-weight: 600;
 }
 
+/* Línea de contexto del chofer en una ruta: "ECO-04 · de planta" */
+.driver-context {
+  margin: 0.15rem 0 0;
+  color: #1d4ed8;
+  font-size: 0.88rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .fleet-badges {
   display: flex;
   flex-wrap: wrap;

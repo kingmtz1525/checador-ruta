@@ -1,8 +1,8 @@
 // Lógica pura de los módulos Unidades y Choferes: semáforo de
 // documentos por fecha de vigencia, alertas de una unidad (papeles de
-// la unidad y de sus choferes), filtros, búsqueda sin acentos,
-// teléfono de 10 dígitos y etiquetas de suplente e historial.
-// Sin Supabase aquí, para poder probarlo.
+// la unidad y de sus choferes), filtros, choferes y unidades por
+// ruta, búsqueda sin acentos, teléfono de 10 dígitos y etiquetas de
+// suplente e historial. Sin Supabase aquí, para poder probarlo.
 
 import { daysUntil, todayLocal, type Driver, type DriverChange, type Unit, type UnitStatus } from './checador'
 
@@ -222,17 +222,20 @@ export const UNIT_STATUS_LABELS: Record<UnitStatus, string> = {
   fuera: 'Baja',
 }
 
-/** Filtra unidades por chip de estado y búsqueda (número económico,
- *  placas, chofer de planta o suplente). "Documentos por vencer"
- *  deja las que tienen alguna alerta de documento. */
+/** Filtra unidades por ruta asignada (null = todas), chip de estado y
+ *  búsqueda (número económico, placas, chofer de planta o suplente).
+ *  "Documentos por vencer" deja las que tienen alguna alerta de
+ *  documento. Las unidades sin ruta solo salen con routeId null. */
 export function filterUnits(
   units: Unit[],
   driversById: Map<string, Driver>,
   filter: UnitFilter,
   query: string,
+  routeId: string | null = null,
   today = new Date(),
 ): Unit[] {
   return units.filter((unit) => {
+    if (routeId !== null && unit.route_id !== routeId) return false
     if (filter === 'activas' && unit.status !== 'activa') return false
     if (filter === 'taller' && unit.status !== 'taller') return false
     const planta = unit.driver_id ? (driversById.get(unit.driver_id) ?? null) : null
@@ -262,6 +265,88 @@ export function substituteLabel(
   return unit.substitute_since === todayLocal(today)
     ? `Suplente hoy: ${substituteName}`
     : `Suplente: ${substituteName}`
+}
+
+// ---------- Choferes y unidades por ruta ----------
+//
+// Los choferes no tienen ruta directa: un chofer es de una ruta por la
+// unidad donde es de planta o suplente (la unidad sí tiene route_id).
+// Puede aparecer en dos rutas (planta en una, suplente en otra) y si
+// no tiene unidad queda "sin asignar". Una unidad sin ruta no mete a
+// su chofer en ninguna ruta.
+
+/** Una unidad donde trabaja un chofer, con su papel en ella. */
+export interface DriverUnitContext {
+  unit: Unit
+  role: 'planta' | 'suplente'
+}
+
+/** Unidades donde un chofer es de planta o suplente, en el orden en
+ *  que vienen las unidades. */
+export function driverUnits(driverId: string, units: Unit[]): DriverUnitContext[] {
+  const contexts: DriverUnitContext[] = []
+  for (const unit of units) {
+    if (unit.driver_id === driverId) contexts.push({ unit, role: 'planta' })
+    if (unit.substitute_driver_id === driverId) {
+      contexts.push({ unit, role: 'suplente' })
+    }
+  }
+  return contexts
+}
+
+/** Rutas de un chofer según sus unidades (route_id no nulo, sin
+ *  repetir, en orden de aparición). Vacío = sin asignar a ruta. */
+export function driverRouteIds(driverId: string, units: Unit[]): string[] {
+  const ids: string[] = []
+  for (const { unit } of driverUnits(driverId, units)) {
+    if (unit.route_id && !ids.includes(unit.route_id)) ids.push(unit.route_id)
+  }
+  return ids
+}
+
+/** Chofer con su contexto dentro de una ruta: las unidades de esa
+ *  ruta donde es de planta o suplente. */
+export interface RouteDriver {
+  driver: Driver
+  contexts: DriverUnitContext[]
+}
+
+/** Choferes de una ruta, en el orden del catálogo, cada uno con sus
+ *  unidades de esa ruta. Un chofer planta en una ruta y suplente en
+ *  otra aparece en ambas, con el contexto de cada una. */
+export function driversOfRoute(
+  drivers: Driver[],
+  units: Unit[],
+  routeId: string,
+): RouteDriver[] {
+  const result: RouteDriver[] = []
+  for (const driver of drivers) {
+    const contexts = driverUnits(driver.id, units).filter(
+      (c) => c.unit.route_id === routeId,
+    )
+    if (contexts.length > 0) result.push({ driver, contexts })
+  }
+  return result
+}
+
+/** Choferes sin unidad (ni de planta ni suplente): los "Sin asignar".
+ *  Tener unidad sin ruta no cuenta aquí: ese chofer sí tiene unidad,
+ *  solo que su unidad no está en ninguna ruta. */
+export function unassignedDrivers(drivers: Driver[], units: Unit[]): Driver[] {
+  return drivers.filter((d) => driverUnits(d.id, units).length === 0)
+}
+
+/** Unidades asignadas a una ruta, en el orden en que vienen. */
+export function unitsOfRoute(units: Unit[], routeId: string): Unit[] {
+  return units.filter((u) => u.route_id === routeId)
+}
+
+/** Línea de contexto del chofer en una ruta: "ECO-04 · de planta" o,
+ *  con dos unidades, "ECO-04 · de planta, ECO-07 · suplente". */
+export function driverContextsLabel(contexts: DriverUnitContext[]): string {
+  return contexts
+    .map((c) => `${c.unit.unit_number} · ${c.role === 'planta' ? 'de planta' : 'suplente'}`)
+    .join(', ')
 }
 
 // ---------- Choferes e historial ----------
