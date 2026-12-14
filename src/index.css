@@ -294,31 +294,206 @@ input:focus, select:focus, textarea:focus {
   min-height: 44px;
 }
 
-/* Login */
-.login-wrap {
+/* Login y recuperar contraseña: tarjeta cobalto formal con la combi
+   enmarcada. SOLO estas pantallas usan #1348B8 / #0F1E36 y las fuentes
+   Inter + Plus Jakarta Sans (cargadas en index.html); el resto de la app
+   conserva su acento #1d4ed8 y la tipografía del sistema. */
+.auth-wrap {
   min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  padding: 1.25rem 1rem;
+  background: #f5f7fa;
+  color: #0f1e36;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.auth-card {
+  margin: auto;
+  width: min(100%, 400px);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 24px;
+  box-shadow: 0 1px 2px rgb(15 30 54 / 0.05), 0 12px 32px rgb(15 30 54 / 0.1);
+  padding: 1.5rem 1.5rem 1.25rem;
+}
+
+/* La combi enmarcada: marco suave con acento de línea de ruta. La imagen
+   tiene fondo blanco, así que el marco con degradado claro y la línea
+   punteada con nodos hacen que se vea intencional. */
+.auth-hero {
+  position: relative;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #ffffff 0%, #eef3fb 100%);
+  box-shadow: 0 1px 3px rgb(15 30 54 / 0.06);
+  overflow: hidden;
+  padding: 0.75rem 0.75rem 1.5rem;
+}
+
+.auth-hero-van {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.auth-hero-route {
+  position: absolute;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: 0.3rem;
+  width: calc(100% - 1.5rem);
+  height: 28px;
+  pointer-events: none;
+}
+
+.auth-title {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 1.65rem;
+  letter-spacing: -0.01em;
+  color: #0f1e36;
+  text-align: center;
+  margin: 1.25rem 0 0.3rem;
+}
+
+.auth-sub {
+  text-align: center;
+  color: #64748b;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  margin: 0 0 1.4rem;
+}
+
+.auth-form { display: flex; flex-direction: column; gap: 1rem; }
+
+.auth-field { display: flex; flex-direction: column; gap: 0.4rem; }
+.auth-label { font-size: 0.85rem; font-weight: 500; color: #0f1e36; }
+
+.auth-input-wrap { position: relative; display: block; }
+.auth-input-icon {
+  position: absolute;
+  left: 0.85rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  color: #94a3b8;
+  pointer-events: none;
+}
+.auth-input-icon svg { width: 20px; height: 20px; }
+
+.auth-field input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0.8rem 2.9rem 0.8rem 2.75rem;
+  border: 1px solid #d7dee8;
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-size: 1rem;
+  color: #0f1e36;
+}
+.auth-field input::placeholder { color: #9aa7ba; }
+.auth-field input:focus {
+  outline: none;
+  border-color: #1348b8;
+  box-shadow: 0 0 0 3px rgb(19 72 184 / 0.15);
+}
+
+.auth-eye {
+  position: absolute;
+  right: 0.3rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  background: none;
+  border: none;
+  border-radius: 10px;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 0;
+}
+.auth-eye svg { width: 20px; height: 20px; }
+.auth-eye:active { color: #1348b8; }
+
+.auth-forgot-row { display: flex; justify-content: flex-end; margin-top: -0.35rem; }
+.auth-back-row { display: flex; justify-content: center; }
+
+.auth-link {
+  background: none;
+  border: none;
+  padding: 0.25rem 0;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #1348b8;
+  cursor: pointer;
+  text-decoration: none;
+}
+.auth-link:hover { text-decoration: underline; }
+
+.auth-error {
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  background: #fdf1f0;
+  border: 1px solid #f5d2cf;
+  color: #b3261e;
+  font-size: 0.88rem;
+  line-height: 1.4;
 }
 
-.login-card { width: min(92vw, 400px); text-align: center; }
+.auth-notice {
+  margin: 0;
+  padding: 0.8rem 0.9rem;
+  border-radius: 12px;
+  background: #eef4ff;
+  border: 1px solid #cfdefa;
+  color: #0f1e36;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  text-align: center;
+}
 
-/* La combi en el Login: ilustración de marca sobre fondo blanco. */
-.login-van {
-  display: block;
+.auth-cta {
   width: 100%;
-  max-width: 320px;
-  height: auto;
-  margin: 0 auto 0.8rem;
-  border-radius: 16px;
-  border: 1px solid var(--line);
-  background: #fff;
+  min-height: 52px;
+  border: none;
+  border-radius: 14px;
+  background: #1348b8;
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgb(19 72 184 / 0.28);
 }
+.auth-cta:active { background: #0e3a96; }
+.auth-cta:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
 
-.login-title { font-size: 1.5rem; }
-.login-sub { margin: 0.25rem 0 1rem; }
+.auth-foot {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e8edf4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  text-align: center;
+}
+.auth-foot-brand {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.auth-foot-version { font-size: 0.72rem; color: #9aa7ba; }
 
 /* Modal */
 .overlay {

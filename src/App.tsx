@@ -6,6 +6,7 @@ import { VAN_LOGO } from './assets/vanLogo'
 import { bootstrapLevel } from './lib/data'
 import { LEVEL_LABELS, type UserLevel } from './lib/checador'
 import Login from './pages/Login'
+import RecoverPassword from './pages/RecoverPassword'
 import Home from './pages/Home'
 import RoutesPage from './pages/RoutesPage'
 import CheckpointTimesPage from './pages/CheckpointTimesPage'
@@ -178,6 +179,10 @@ export default function App() {
     }
   }, [session])
 
+  // El enlace de recuperación llega a /recuperar con los tokens en el
+  // hash: esa pantalla se muestra antes del gate de sesión (ella misma
+  // crea la sesión con setSession y entra al Tablero al guardar).
+  if (window.location.pathname === '/recuperar') return <RecoverPassword />
   if (!ready) {
     return (
       <div className="page">
