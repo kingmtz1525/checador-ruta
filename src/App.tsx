@@ -17,7 +17,9 @@ import DriverModePage from './pages/DriverModePage'
 import ReportsPage from './pages/ReportsPage'
 import PermitsPage from './pages/PermitsPage'
 import WorkshopsPage from './pages/WorkshopsPage'
-import UnitsDataPage from './pages/UnitsDataPage'
+import UnitsPage from './pages/UnitsPage'
+import UnitDetailPage from './pages/UnitDetailPage'
+import DriversPage from './pages/DriversPage'
 import CheckersPage from './pages/CheckersPage'
 
 /** Iconos del menú lateral (trazo, heredan el color del renglón). */
@@ -105,7 +107,8 @@ const ROUTE_TITLES: Record<string, string> = {
   '/reportes': 'Reportes',
   '/permisos': 'Permisos',
   '/taller': 'Taller',
-  '/unidades': 'Unidades y datos',
+  '/unidades': 'Unidades',
+  '/choferes': 'Choferes',
   '/checadores': 'Checadores',
 }
 
@@ -116,7 +119,9 @@ function Shell({ session, level }: { session: Session; level: UserLevel }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const { pathname } = useLocation()
   const isTablero = pathname === '/tablero' || pathname === '/'
-  const headerTitle = ROUTE_TITLES[pathname] ?? 'Checador Ruta'
+  const headerTitle =
+    ROUTE_TITLES[pathname] ??
+    (pathname.startsWith('/unidades/') ? 'Detalle de unidad' : 'Checador Ruta')
 
   useEffect(() => {
     if (!menuOpen) return
@@ -241,7 +246,17 @@ function Shell({ session, level }: { session: Session; level: UserLevel }) {
           <Route path="/reportes" element={<ReportsPage userId={userId} level={level} />} />
           <Route
             path="/unidades"
-            element={isOwner ? <UnitsDataPage userId={userId} /> : <Navigate to="/" replace />}
+            element={isOwner ? <UnitsPage userId={userId} /> : <Navigate to="/" replace />}
+          />
+          <Route
+            path="/unidades/:id"
+            element={
+              isOwner ? <UnitDetailPage userId={userId} /> : <Navigate to="/" replace />
+            }
+          />
+          <Route
+            path="/choferes"
+            element={isOwner ? <DriversPage userId={userId} /> : <Navigate to="/" replace />}
           />
           <Route path="/unidades-datos" element={<Navigate to="/unidades" replace />} />
           <Route

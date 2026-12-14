@@ -1516,3 +1516,498 @@ button.chip { font: inherit; cursor: pointer; }
 }
 
 .segmented-btn:disabled { cursor: default; }
+
+/* ---------- Módulos Unidades y Choferes ----------
+   Identidad limpia SUCSA: azul institucional #1D4ED8, fondo claro
+   #F8FAFC y tarjetas blancas con bordes redondeados. Semáforos de
+   documentos: verde #16A34A, ámbar #D97706, rojo #DC2626, gris. */
+
+.fleet-page {
+  background: #f8fafc;
+  margin: -0.4rem -0.9rem 0;
+  padding: 0.9rem 0.9rem 1.5rem;
+  min-height: calc(100dvh - 64px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.fleet-head {
+  display: flex;
+  gap: 0.6rem;
+  align-items: stretch;
+}
+
+.fleet-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.fleet-search svg {
+  position: absolute;
+  left: 0.7rem;
+  width: 19px;
+  height: 19px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.fleet-search input {
+  padding-left: 2.4rem;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.fleet-add {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.fleet-empty {
+  margin: 0;
+  padding: 1rem;
+  background: #fff;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  text-align: center;
+}
+
+.fleet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.fleet-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 0.85rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.fleet-card--tap { cursor: pointer; }
+.fleet-card--tap:active { border-color: var(--accent); }
+
+.fleet-card-main {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.fleet-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.fleet-name {
+  font-family: inherit;
+  font-size: 1.02rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.fleet-sub {
+  margin: 0.1rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.fleet-sub--strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.fleet-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.fleet-card-actions {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.fleet-card-actions .btn { flex: 1; }
+
+.fleet-wide { width: 100%; }
+
+/* Número económico destacado */
+.eco-badge {
+  flex-shrink: 0;
+  background: #1d4ed8;
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+  padding: 0.45rem 0.7rem;
+  border-radius: 11px;
+  white-space: nowrap;
+}
+
+.eco-badge--big {
+  font-size: 1.25rem;
+  padding: 0.55rem 0.9rem;
+  border-radius: 13px;
+}
+
+/* Estado operativo de la unidad */
+.unit-status {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.unit-status--activa { background: #dcfce7; border-color: #86efac; color: #14532d; }
+.unit-status--taller { background: #fef3c7; border-color: #fcd34d; color: #92400e; }
+.unit-status--fuera { background: #e2e8f0; border-color: #cbd5e1; color: #475569; }
+
+/* Etiqueta naranja del suplente */
+.suplente-tag {
+  margin: 0;
+  align-self: flex-start;
+  background: #ffedd5;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  font-weight: 700;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+}
+
+/* Alerta de documentos en la tarjeta de unidad */
+.alert-line {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.alert-line svg { width: 17px; height: 17px; flex-shrink: 0; }
+.alert-line--bad { color: #dc2626; }
+
+/* Filtros en chips (Unidades) */
+.filter-chips {
+  display: flex;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+  scrollbar-width: none;
+}
+
+.filter-chips::-webkit-scrollbar { display: none; }
+
+.filter-chip {
+  flex-shrink: 0;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  min-height: 40px;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.filter-chip--on {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+
+/* Semáforo de documentos */
+.doc-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.doc-dot--ok { background: #16a34a; }
+.doc-dot--warn { background: #d97706; }
+.doc-dot--bad { background: #dc2626; }
+.doc-dot--none { background: #94a3b8; }
+
+.doc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.doc-badge--vigente { background: #dcfce7; border-color: #86efac; color: #14532d; }
+.doc-badge--por_vencer { background: #fef3c7; border-color: #fcd34d; color: #92400e; }
+.doc-badge--vencido { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+.doc-badge--sin_fecha { background: #f1f5f9; border-color: #e2e8f0; color: #64748b; }
+
+/* Botón de llamada directa */
+.call-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  color: #166534;
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.call-btn svg { width: 20px; height: 20px; }
+
+.call-btn--label {
+  width: auto;
+  padding: 0 0.9rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+/* Interruptor (tarjetón) en el sheet de chofer */
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  min-height: 46px;
+}
+
+.switch {
+  flex-shrink: 0;
+  width: 54px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #e2e8f0;
+  padding: 3px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  transition: background 0.15s ease;
+}
+
+.switch-knob {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  transition: transform 0.15s ease;
+}
+
+.switch--on { background: #1d4ed8; border-color: #1d4ed8; }
+.switch--on .switch-knob { transform: translateX(22px); }
+
+/* Etiqueta de vigencia con semáforo en vivo (formularios) */
+.expiry-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.expiry-label-text {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.sheet-section {
+  margin: 0.35rem 0 0;
+  font-weight: 800;
+  color: var(--accent-ink);
+  font-size: 0.92rem;
+}
+
+/* Opciones seleccionables (Cambiar chofer) */
+.option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.option-row {
+  font: inherit;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.7rem 0.85rem;
+  border: 1.5px solid var(--line);
+  border-radius: 13px;
+  background: #fff;
+  cursor: pointer;
+  min-height: 52px;
+}
+
+.option-row--on {
+  border-color: #1d4ed8;
+  background: #eff6ff;
+  box-shadow: 0 0 0 1px #1d4ed8;
+}
+
+.option-title { font-weight: 700; }
+.option-hint { font-size: 0.84rem; color: var(--muted); }
+
+/* Detalle de unidad */
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.back-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.back-btn svg { width: 20px; height: 20px; }
+
+.detail-edit { margin-left: auto; }
+
+.fleet-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.fleet-section-title {
+  font-family: inherit;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--accent-ink);
+}
+
+.fleet-subhead {
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-top: 0.3rem;
+}
+
+.driver-block {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 0.85rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.driver-block--active {
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 1.5px #1d4ed8;
+}
+
+.driver-role {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.doc-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem;
+}
+
+@media (min-width: 560px) {
+  .doc-grid { grid-template-columns: 1fr 1fr 1fr; }
+}
+
+.doc-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 0.8rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.doc-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.doc-card-title { font-weight: 700; }
+
+/* Historial reciente */
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.history-row {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.6rem 0.8rem;
+  font-size: 0.92rem;
+}
+
+.history-date {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.history-main { flex: 1; min-width: 0; }

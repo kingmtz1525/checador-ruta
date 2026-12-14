@@ -227,8 +227,20 @@ export interface Driver {
   user_id: string
   name: string
   phone: string
+  /** Licencia en texto libre (v0). El módulo Choferes usa license_type
+   *  y license_expiry (migración 0008); esta columna no se toca. */
   license: string
   status: DriverStatus
+  /** Tipo de licencia: 'Transporte Público / Mercantil', 'Tipo A',
+   *  'Tipo B', 'Otra' o '' sin especificar (migración 0008). */
+  license_type?: string
+  /** Vigencia de la licencia (YYYY-MM-DD) o null sin fecha. */
+  license_expiry?: string | null
+  /** ¿Cuenta con tarjetón? (migración 0008). */
+  has_tarjeton?: boolean
+  tarjeton_folio?: string
+  /** Vigencia del tarjetón (YYYY-MM-DD) o null sin fecha. */
+  tarjeton_expiry?: string | null
   created_at: string
 }
 
@@ -240,8 +252,38 @@ export interface Unit {
   brand: string
   model_year: number | null
   status: UnitStatus
+  /** Chofer de planta. */
   driver_id: string | null
   notes: string
+  /** Ruta asignada (migración 0008); null = sin ruta. */
+  route_id?: string | null
+  /** Modelo (ej. "Urvan"); la marca va en `brand`. */
+  model?: string
+  /** Suplente temporal: releva al de planta sin perderlo. */
+  substitute_driver_id?: string | null
+  /** Desde cuándo está el suplente (YYYY-MM-DD). */
+  substitute_since?: string | null
+  concession_number?: string
+  concession_expiry?: string | null
+  insurance_policy?: string
+  insurance_expiry?: string | null
+  circulation_expiry?: string | null
+  created_at: string
+}
+
+/** Tipo de cambio de chofer en una unidad: suplente temporal (el de
+ *  planta se conserva), cambio definitivo de planta, o el regreso del
+ *  de planta cuando termina la suplencia. */
+export type DriverChangeKind = 'suplente' | 'definitivo' | 'regreso'
+
+/** Registro del historial de cambios de chofer (migración 0008). */
+export interface DriverChange {
+  id: string
+  user_id: string
+  unit_id: string
+  from_driver_id: string | null
+  to_driver_id: string | null
+  kind: DriverChangeKind
   created_at: string
 }
 

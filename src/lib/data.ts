@@ -22,6 +22,7 @@ import {
   deltaMinutes,
   deriveRounds,
   expectedCheckinsForItem,
+  todayLocal,
 } from './checador'
 import { findPendingCrossing } from './crossing'
 import { fromPathRows, toPathRows } from './routePaths'
@@ -39,6 +40,8 @@ import type {
   Departure,
   DepartureSource,
   Driver,
+  DriverChange,
+  DriverChangeKind,
   DriverStatus,
   Permit,
   Position,
@@ -800,6 +803,178 @@ export async function setUnitDriver(id: string, driverId: string | null) {
 export async function setUnitStatus(id: string, status: UnitStatus) {
   const { error } = await supabase.from('checador_units').update({ status }).eq('id', id)
   if (error) throw err(error)
+}
+
+// ---------- Módulos Unidades y Choferes (migración 0008) ----------
+
+/** Crea o edita un chofer del catálogo (documentos incluidos). La
+ *  columna vieja `license` no se toca; al crear nace vacía. */
+export async function saveDriver(input: {
+  id?: string
+  userId: string
+  name: string
+  phone: string
+  licenseType: string
+  licenseExpiry: string | null
+  hasTarjeton: boolean
+  tarjetonFolio: string
+  tarjetonExpiry: string | null
+}) {
+  const row = {
+    name: clean(input.name),
+    phone: clean(input.phone),
+    license_type: clean(input.licenseType),
+    license_expiry: input.licenseExpiry,
+    has_tarjeton: input.hasTarjeton,
+    tarjeton_folio: input.hasTarjeton ? clean(input.tarjetonFolio) : '',
+    tarjeton_expiry: input.hasTarjeton ? input.tarjetonExpiry : null,
+  }
+  if (input.id) {
+    const { error } = await supabase.from('checador_drivers').update(row).eq('id', input.id)
+    if (error) throw err(error)
+    return
+  }
+  const { error } = await supabase.from('checador_drivers').insert({
+    user_id: input.userId,
+    license: '',
+    status: 'activo' as DriverStatus,
+    ...row,
+  })
+  if (error) throw err(error)
+}
+
+/** Una unidad por id, o null si no existe (o RLS no la deja ver). */
+export async function fetchUnit(id: string): Promise<Unit | null> {
+  const { data, error } = await supabase
+    .from('checador_units')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle()
+  if (error) throw err(error)
+  return (data as Unit | null) ?? null
+}
+
+/** Crea o edita una unidad (datos generales, ruta, chofer de planta y
+ *  documentación). El número económico es único por usuario: si ya
+ *  existe otra con ese número, el error lo dice claro. */
+export async function saveUnit(input: {
+  id?: string
+  userId: string
+  unitNumber: string
+  plates: string
+  brand: string
+  model: string
+  modelYear: number | null
+  routeId: string | null
+  status: UnitStatus
+  driverId: string | null
+  concessionNumber: string
+  concessionExpiry: string | null
+  insurancePolicy: string
+  insuranceExpiry: string | null
+  circulationExpiry: string | null
+}) {
+  const row = {
+    unit_number: clean(input.unitNumber),
+    plates: clean(input.plates).toUpperCase(),
+    brand: clean(input.brand),
+    model: clean(input.model),
+    model_year: input.modelYear,
+    route_id: input.routeId,
+    status: input.status,
+    driver_id: input.driverId,
+    concession_number: clean(input.concessionNumber),
+    concession_expiry: input.concessionExpiry,
+    insurance_policy: clean(input.insurancePolicy),
+    insurance_expiry: input.insuranceExpiry,
+    circulation_expiry: input.circulationExpiry,
+  }
+  const result = input.id
+    ? await supabase.from('checador_units').update(row).eq('id', input.id)
+    : await supabase
+        .from('checador_units')
+        .insert({ user_id: input.userId, notes: '', ...row })
+  if (result.error) {
+    if ((result.error as { code?: string }).code === '23505') {
+      throw new Error('Ya existe una unidad con ese número')
+    }
+    throw err(result.error)
+  }
+}
+
+/** Cambia el chofer de una unidad y deja el registro en el historial:
+ *  - 'suplente': relevo temporal; el de planta se conserva y el
+ *    suplente entra hoy (substitute_since).
+ *  - 'definitivo': nuevo chofer de planta; se limpia el suplente.
+ *  - 'regreso': termina la suplencia y vuelve el de planta. */
+export async function changeDriver(input: {
+  userId: string
+  unit: Unit
+  kind: DriverChangeKind
+  driverId: string | null
+}) {
+  const { unit, kind, driverId } = input
+  let update: Record<string, unknown>
+  let fromDriverId: string | null
+  let toDriverId: string | null
+  if (kind === 'suplente') {
+    update = { substitute_driver_id: driverId, substitute_since: todayLocal() }
+    fromDriverId = unit.driver_id
+    toDriverId = driverId
+  } else if (kind === 'definitivo') {
+    update = { driver_id: driverId, substitute_driver_id: null, substitute_since: null }
+    fromDriverId = unit.driver_id
+    toDriverId = driverId
+  } else {
+    update = { substitute_driver_id: null, substitute_since: null }
+    fromDriverId = unit.substitute_driver_id ?? null
+    toDriverId = unit.driver_id
+  }
+  const { error } = await supabase.from('checador_units').update(update).eq('id', unit.id)
+  if (error) throw err(error)
+  const { error: historyError } = await supabase.from('checador_driver_changes').insert({
+    user_id: input.userId,
+    unit_id: unit.id,
+    from_driver_id: fromDriverId,
+    to_driver_id: toDriverId,
+    kind,
+  })
+  if (historyError) throw err(historyError)
+}
+
+/** Historial reciente de cambios de chofer de una unidad. */
+export async function fetchDriverChanges(
+  unitId: string,
+  limit = 10,
+): Promise<DriverChange[]> {
+  const { data, error } = await supabase
+    .from('checador_driver_changes')
+    .select('*')
+    .eq('unit_id', unitId)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw err(error)
+  return (data ?? []) as DriverChange[]
+}
+
+/** Últimas checadas registradas de una unidad (vía los renglones del
+ *  rol), con el nombre del punto. */
+export async function fetchUnitCheckins(
+  unitId: string,
+  limit = 10,
+): Promise<(Checkin & { checkpoint_name: string })[]> {
+  const { data, error } = await supabase
+    .from('checador_checkins')
+    .select('*, checador_role_items!inner(unit_id), checador_checkpoints(name)')
+    .eq('checador_role_items.unit_id', unitId)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw err(error)
+  return (
+    (data ?? []) as (Checkin & {
+      checador_checkpoints: { name: string } | null
+    })[]
+  ).map((c) => ({ ...c, checkpoint_name: c.checador_checkpoints?.name ?? 'Punto' }))
 }
 
 // ---------- Talleres y permisos ----------

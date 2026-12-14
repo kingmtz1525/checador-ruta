@@ -1,109 +1,106 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { addDriver, fetchDrivers, setDriverStatus } from '../lib/data'
-import type { Driver, DriverStatus } from '../lib/checador'
-import { Button, Field, Modal } from '../ui/ui'
+// Módulo Choferes (solo dueño): catálogo de operadores con teléfono
+// de llamada directa y semáforos de licencia y tarjetón. Tocar una
+// tarjeta abre la edición en bottom sheet.
+
+import { useCallback, useEffect, useState } from 'react'
+import type { Driver } from '../lib/checador'
+import { fetchDrivers } from '../lib/data'
+import { formatPhone, matchesSearch } from '../lib/fleet'
+import { CallButton, DocBadge, DriverFormSheet, SearchIcon, TarjetonBadge } from '../components/FleetSheets'
 
 export default function DriversPage({ userId }: { userId: string }) {
   const [drivers, setDrivers] = useState<Driver[]>([])
-  const [showAdd, setShowAdd] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
-  const [license, setLicense] = useState('')
+  const [query, setQuery] = useState('')
+  /** Sheet abierto: 'nuevo' o el chofer a editar; null = ninguno. */
+  const [sheet, setSheet] = useState<'nuevo' | Driver | null>(null)
 
-  async function load() {
+  const load = useCallback(async () => {
     try {
       setDrivers(await fetchDrivers())
+      setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error de conexión')
+    } finally {
+      setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     void load()
-  }, [userId])
+  }, [load, userId])
 
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    if (!name.trim()) return
-    setBusy(true)
-    setError(null)
-    try {
-      await addDriver({ userId, name, phone, license })
-      setName('')
-      setPhone('')
-      setLicense('')
-      setShowAdd(false)
-      await load()
-    } catch (e2) {
-      setError(e2 instanceof Error ? e2.message : 'Error de conexión')
-    } finally {
-      setBusy(false)
-    }
-  }
+  const visible = drivers.filter((d) => matchesSearch(query, [d.name, d.phone]))
 
   return (
-    <div className="page">
-      <div className="page-head row-between">
-        <div>
-          <h1>Choferes</h1>
-          <p className="muted">Quién maneja cada unidad.</p>
+    <div className="fleet-page">
+      <div className="fleet-head">
+        <div className="fleet-search">
+          <SearchIcon />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar chofer o teléfono…"
+            aria-label="Buscar chofer"
+            type="search"
+          />
         </div>
-        <Button onClick={() => setShowAdd(true)}>+ Chofer</Button>
+        <button
+          type="button"
+          className="btn btn-primary fleet-add"
+          onClick={() => setSheet('nuevo')}
+        >
+          + Nuevo Chofer
+        </button>
       </div>
+
       {error && <p className="bad">{error}</p>}
-      {drivers.length === 0 ? (
-        <p className="muted">Aún no hay choferes. Agrega el primero con el botón de arriba.</p>
+      {loading ? (
+        <p className="muted">Cargando choferes…</p>
+      ) : drivers.length === 0 ? (
+        <p className="fleet-empty">
+          Aún no hay choferes. Toca + Nuevo Chofer para registrar el primero.
+        </p>
+      ) : visible.length === 0 ? (
+        <p className="fleet-empty">Ningún chofer coincide con “{query}”.</p>
       ) : (
-        <div className="list">
-          {drivers.map((d) => (
-            <div key={d.id} className="list-row">
-              <div>
-                <b>{d.name}</b>
-                <div className="muted">
-                  {d.phone || 'Sin teléfono'}
-                  {d.license ? ` · Lic. ${d.license}` : ''}
+        <div className="fleet-list">
+          {visible.map((d) => (
+            <article
+              key={d.id}
+              className="fleet-card fleet-card--tap"
+              onClick={() => setSheet(d)}
+            >
+              <div className="fleet-card-main">
+                <div className="fleet-card-text">
+                  <h3 className="fleet-name">{d.name}</h3>
+                  <p className="fleet-sub">
+                    {d.phone ? formatPhone(d.phone) : 'Sin teléfono'}
+                    {d.license_type ? ` · ${d.license_type}` : ''}
+                  </p>
                 </div>
+                <CallButton phone={d.phone} name={d.name} />
               </div>
-              <select
-                aria-label={`Estatus de ${d.name}`}
-                value={d.status}
-                onChange={(e) => {
-                  const v = e.target.value as DriverStatus
-                  void setDriverStatus(d.id, v).then(() => void load())
-                }}
-              >
-                <option value="activo">Activo</option>
-                <option value="inactivo">Inactivo</option>
-              </select>
-            </div>
+              <div className="fleet-badges">
+                <DocBadge name="Licencia" expiredWord="vencida" expiry={d.license_expiry} />
+                <TarjetonBadge driver={d} />
+              </div>
+            </article>
           ))}
         </div>
       )}
 
-      {showAdd && (
-        <Modal title="Nuevo chofer" onClose={() => setShowAdd(false)}>
-          <form className="stack" onSubmit={submit}>
-            <Field label="Nombre">
-              <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} />
-            </Field>
-            <Field label="Teléfono">
-              <input
-                inputMode="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value.replace(/[^0-9+ ]/g, ''))}
-                maxLength={20}
-              />
-            </Field>
-            <Field label="Licencia">
-              <input value={license} onChange={(e) => setLicense(e.target.value)} maxLength={40} />
-            </Field>
-            <Button type="submit" busy={busy}>
-              Guardar chofer
-            </Button>
-          </form>
-        </Modal>
+      {sheet !== null && (
+        <DriverFormSheet
+          driver={sheet === 'nuevo' ? null : sheet}
+          userId={userId}
+          onClose={() => setSheet(null)}
+          onSaved={() => {
+            setSheet(null)
+            void load()
+          }}
+        />
       )}
     </div>
   )
