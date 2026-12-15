@@ -7,7 +7,7 @@
 // Arrastrar el círculo mueve TODA la línea; los extremos solo se
 // muestran y arrastran cuando esa checada está seleccionada (su sheet
 // abierto), para girarla o alargarla. Las bases son cuadros azules con
-// su nombre en halo blanco. Los controles flotantes (ruta, capas, mapa
+// su nombre en halo blanco. Los controles flotantes (capas, mapa
 // completo, banner de modo, barra de trazo) los pinta Home encima.
 //
 // Leaflet directo, sin react-leaflet: el mapa se crea una vez en un
@@ -43,8 +43,9 @@ export interface MapRoutePath {
   routeId: string
   routeName: string
   points: LatLng[]
-  /** La ruta seleccionada se dibuja fuerte; las demás, tenues. */
-  selected: boolean
+  /** Resaltado solo mientras se traza esa ruta; en reposo todos los
+   *  recorridos se dibujan igual (azul sólido semitransparente). */
+  highlighted: boolean
 }
 
 export interface MapCheckpoint {
@@ -298,7 +299,7 @@ export default function UnitMap({
   // Crear el mapa una sola vez; en StrictMode el desmontaje lo destruye.
   // La capa base la pone el efecto de capas (satélite por defecto). El
   // zoom va abajo a la izquierda: arriba viven los controles flotantes
-  // (selector de ruta y switch de capas).
+  // (mapa completo y switch de capas).
   useEffect(() => {
     const el = containerRef.current
     if (!el || mapRef.current) return
@@ -626,8 +627,8 @@ export default function UnitMap({
     }
   }, [map, bases, editingBaseName])
 
-  // Sincronizar recorridos guardados: la ruta seleccionada en azul
-  // fuerte; las demás, tenues (para no saturar el mapa).
+  // Sincronizar recorridos guardados: todos en azul sólido
+  // semitransparente; el de la ruta que se está trazando, resaltado.
   useEffect(() => {
     if (!map) return
     const seen = new Set<string>()
@@ -639,16 +640,15 @@ export default function UnitMap({
       if (existing) {
         existing.setLatLngs(latLngs)
         existing.setStyle(
-          rp.selected
-            ? { color: '#2563eb', weight: 4, opacity: 0.9 }
-            : { color: '#94a3b8', weight: 2, opacity: 0.45, dashArray: '5 7' },
+          rp.highlighted
+            ? { color: '#2563eb', weight: 5, opacity: 0.95, dashArray: '' }
+            : { color: '#2563eb', weight: 3, opacity: 0.55, dashArray: '' },
         )
       } else {
         const line = L.polyline(latLngs, {
-          color: rp.selected ? '#2563eb' : '#94a3b8',
-          weight: rp.selected ? 4 : 2,
-          opacity: rp.selected ? 0.9 : 0.45,
-          dashArray: rp.selected ? undefined : '5 7',
+          color: '#2563eb',
+          weight: rp.highlighted ? 5 : 3,
+          opacity: rp.highlighted ? 0.95 : 0.55,
         })
         line.addTo(map)
         pathLines.current.set(rp.routeId, line)

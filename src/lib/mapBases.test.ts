@@ -3,6 +3,7 @@ import { haversineMeters } from './checador'
 import type { Base } from './checador'
 import { APPROX_CENTRAL, APPROX_CUAUTEPEC } from './gps'
 import {
+  baseDeleteConfirmText,
   buildMapBases,
   groupBasesByName,
   resolveBaseRowCoord,
@@ -229,5 +230,19 @@ describe('validateBaseRename', () => {
       ok: true,
       name: 'Base Central',
     })
+  })
+})
+
+describe('baseDeleteConfirmText', () => {
+  it('base en una sola ruta: confirmación simple', () => {
+    expect(baseDeleteConfirmText('PEDREGAL', 1)).toBe(
+      '¿Eliminar la base PEDREGAL? Se elimina del mapa.',
+    )
+  })
+
+  it('CENTRAL en las 4 rutas: avisa que se elimina de todas', () => {
+    expect(baseDeleteConfirmText('CENTRAL', 4)).toBe(
+      '¿Eliminar la base CENTRAL? La base CENTRAL está en 4 rutas y se elimina de todas.',
+    )
   })
 })

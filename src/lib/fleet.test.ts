@@ -6,6 +6,7 @@ import {
   docStatus,
   driverChangeLabel,
   driverContextsLabel,
+  driverDeleteConfirmText,
   driverRouteIds,
   driverUnits,
   driversOfRoute,
@@ -19,6 +20,7 @@ import {
   substituteLabel,
   telHref,
   unassignedDrivers,
+  unitDeleteConfirmText,
   unitDocAlerts,
   unitsOfRoute,
 } from './fleet'
@@ -425,5 +427,45 @@ describe('choferes y unidades por ruta', () => {
     ])
     // Sin ruta elegida (null) salen todas, incluida la unidad sin ruta.
     expect(filterUnits(units, byId, 'todas', '', null, TODAY)).toHaveLength(4)
+  })
+})
+
+describe('confirmaciones de borrado (editar unidad / chofer)', () => {
+  it('eliminar unidad avisa que su historial se borra con ella', () => {
+    expect(unitDeleteConfirmText(unit({ unit_number: 'ECO-04' }))).toBe(
+      '¿Eliminar la unidad ECO-04? Se borra también su historial de cambios de chofer.',
+    )
+  })
+
+  it('eliminar chofer sin asignaciones: confirmación simple', () => {
+    expect(driverDeleteConfirmText(driver({ id: 'juan', name: 'Juan' }), [])).toBe(
+      '¿Eliminar al chofer Juan? Esta acción no se puede deshacer.',
+    )
+  })
+
+  it('eliminar chofer de planta avisa la unidad que queda sin planta', () => {
+    const units = [unit({ id: 'u1', unit_number: 'ECO-04', driver_id: 'juan' })]
+    expect(driverDeleteConfirmText(driver({ id: 'juan', name: 'Juan' }), units)).toBe(
+      '¿Eliminar al chofer Juan? Está asignado a ECO-04; esa unidad quedará sin chofer de planta.',
+    )
+  })
+
+  it('eliminar chofer suplente avisa que queda sin suplente', () => {
+    const units = [
+      unit({ id: 'u1', unit_number: 'ECO-07', substitute_driver_id: 'juan' }),
+    ]
+    expect(driverDeleteConfirmText(driver({ id: 'juan', name: 'Juan' }), units)).toBe(
+      '¿Eliminar al chofer Juan? Está asignado a ECO-07; esa unidad quedará sin chofer suplente.',
+    )
+  })
+
+  it('planta en una y suplente en otra: avisa ambas unidades', () => {
+    const units = [
+      unit({ id: 'u1', unit_number: 'ECO-04', driver_id: 'juan' }),
+      unit({ id: 'u2', unit_number: 'ECO-07', substitute_driver_id: 'juan' }),
+    ]
+    const text = driverDeleteConfirmText(driver({ id: 'juan', name: 'Juan' }), units)
+    expect(text).toContain('ECO-04; esa unidad quedará sin chofer de planta.')
+    expect(text).toContain('ECO-07; esa unidad quedará sin chofer suplente.')
   })
 })

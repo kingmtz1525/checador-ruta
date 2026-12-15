@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { nextRouteId, orderRouteTabs, resolveActiveRouteId } from './routeTabs'
+import {
+  nextRouteId,
+  orderRouteTabs,
+  resolveActiveRouteId,
+  resolveLastRouteId,
+  routePathStatusLabel,
+} from './routeTabs'
 import type { Route } from './checador'
 
 function route(id: string, name: string): Route {
@@ -71,5 +77,44 @@ describe('orderRouteTabs', () => {
     const sorted = orderRouteTabs(routes)
     expect(sorted.map((r) => r.name)).toEqual(['CUAUTEPEC', 'ACAXOCHITLÁN', 'ZAPOTITLÁN'])
     expect(routes[0].name).toBe('ZAPOTITLÁN')
+  })
+})
+
+describe('resolveLastRouteId (última ruta usada en el Tablero)', () => {
+  const unordered = [
+    route('r4', 'JALTEPEC'),
+    route('r2', 'PEDREGAL'),
+    route('r1', 'CUAUTEPEC'),
+  ]
+
+  it('sin guardada, preselecciona la primera en orden canónico', () => {
+    expect(resolveLastRouteId(null, unordered)).toBe('r1')
+    expect(resolveLastRouteId(undefined, unordered)).toBe('r1')
+    expect(resolveLastRouteId('', unordered)).toBe('r1')
+  })
+
+  it('la guardada se respeta mientras la ruta exista', () => {
+    expect(resolveLastRouteId('r2', unordered)).toBe('r2')
+    expect(resolveLastRouteId('r4', unordered)).toBe('r4')
+  })
+
+  it('guardada de una ruta que ya no existe: vuelve a la primera', () => {
+    expect(resolveLastRouteId('r9', unordered)).toBe('r1')
+  })
+
+  it('sin rutas no hay preselección', () => {
+    expect(resolveLastRouteId('r1', [])).toBe('')
+    expect(resolveLastRouteId(null, [])).toBe('')
+  })
+})
+
+describe('routePathStatusLabel (picker de Trazar ruta)', () => {
+  it('sin puntos: sin recorrido', () => {
+    expect(routePathStatusLabel(0)).toBe('sin recorrido')
+  })
+
+  it('un punto y varios puntos', () => {
+    expect(routePathStatusLabel(1)).toBe('1 punto')
+    expect(routePathStatusLabel(12)).toBe('12 puntos')
   })
 })

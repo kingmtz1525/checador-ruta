@@ -9,9 +9,7 @@
      2-4   celdas fijas de la tabla de roles
      20    pestañas de ruta fijas (Roles)
      590   aviso flotante del mapa (cruces y guardados)
-     600   controles flotantes del mapa (ruta, mapa completo, capas)
-     610/620 fondo y menú del selector de ruta (dentro del contexto
-           del control flotante que los contiene)
+     600   controles flotantes del mapa (mapa completo, capas)
      630   banner del modo activo y barra de trazo
      800   modal genérico (.overlay)
      900   overlay de mapa completo
@@ -475,6 +473,7 @@ input:focus, select:focus, textarea:focus {
 .btn-primary { background: var(--accent); color: #fff; }
 .btn-ghost { background: var(--card); border-color: var(--line); color: var(--accent); }
 .btn-danger { background: #fff; border-color: var(--err); color: var(--err); }
+.btn-danger-solid { background: var(--err); border-color: var(--err); color: #fff; }
 .btn:disabled { opacity: 0.55; cursor: default; }
 
 .link {
@@ -1114,7 +1113,6 @@ button.chip { font: inherit; cursor: pointer; }
   gap: 0.4rem;
 }
 
-.map-float--tl { left: 10px; align-items: flex-start; }
 .map-float--tr { right: 10px; align-items: flex-end; }
 
 .map-chip-btn {
@@ -1133,47 +1131,6 @@ button.chip { font: inherit; cursor: pointer; }
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-}
-
-/* Selector de ruta (dropdown propio). */
-.route-menu-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 610;
-}
-
-.route-menu {
-  position: absolute;
-  top: calc(100% + 0.35rem);
-  left: 0;
-  z-index: 620;
-  min-width: 150px;
-  display: flex;
-  flex-direction: column;
-  padding: 0.3rem;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
-}
-
-.route-menu-item {
-  text-align: left;
-  background: none;
-  border: none;
-  border-radius: 8px;
-  padding: 0.55rem 0.7rem;
-  font: inherit;
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--ink);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.route-menu-item--on {
-  background: color-mix(in srgb, var(--accent) 12%, white);
-  color: var(--accent-ink);
 }
 
 /* Switch segmentado de capas: Satélite | Calles. */
@@ -1498,6 +1455,42 @@ button.chip { font: inherit; cursor: pointer; }
 .sheet-cta {
   width: 100%;
   min-height: 50px;
+}
+
+/* Eliminar dentro del sheet de edición: separado del Guardar por una
+   línea; la confirmación vive en el mismo sheet. */
+.sheet-delete {
+  margin-top: 0.35rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+.sheet-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--err) 45%, white);
+  border-radius: 13px;
+  background: #fef2f2;
+}
+
+.sheet-confirm p {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.sheet-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.sheet-confirm-actions .btn {
+  min-height: 48px;
 }
 
 .sheet-coords-row {

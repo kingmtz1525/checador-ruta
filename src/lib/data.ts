@@ -313,6 +313,29 @@ export async function deleteBase(id: string) {
   if (error) throw err(error)
 }
 
+/** Elimina una base del mapa: borra TODAS las filas con ese nombre
+ *  (CENTRAL vive en las 4 rutas y es el mismo lugar). El nombre se
+ *  compara sin importar mayúsculas ni espacios, como el agrupado del
+ *  mapa. Las salidas ya registradas conservan el nombre guardado
+ *  (base_id es ON DELETE SET NULL). */
+export async function deleteBaseGroup(name: string) {
+  const key = name.trim().toUpperCase()
+  if (!key) throw new Error('Escribe el nombre de la base')
+  const { data, error } = await supabase.from('checador_bases').select('id, name')
+  if (error) throw err(error)
+  const ids = ((data ?? []) as { id: string; name: string }[])
+    .filter((r) => r.name.trim().toUpperCase() === key)
+    .map((r) => r.id)
+  if (ids.length === 0) {
+    throw new Error('Esa base aún no está guardada: créala primero con "+ Base".')
+  }
+  const { error: delError } = await supabase
+    .from('checador_bases')
+    .delete()
+    .in('id', ids)
+  if (delError) throw err(delError)
+}
+
 // ---------- Recorridos de ruta (polilíneas marcadas en el mapa) ----------
 
 /** Recorrido guardado de una ruta, en orden (vacío si no hay). */
@@ -846,6 +869,14 @@ export async function saveDriver(input: {
   if (error) throw err(error)
 }
 
+/** Elimina un chofer del catálogo. Si era de planta o suplente en
+ *  alguna unidad, la FK pone NULL sola y la unidad queda sin ese
+ *  chofer; el historial de cambios conserva la fila sin su nombre. */
+export async function deleteDriver(id: string) {
+  const { error } = await supabase.from('checador_drivers').delete().eq('id', id)
+  if (error) throw err(error)
+}
+
 /** Una unidad por id, o null si no existe (o RLS no la deja ver). */
 export async function fetchUnit(id: string): Promise<Unit | null> {
   const { data, error } = await supabase
@@ -903,6 +934,13 @@ export async function saveUnit(input: {
     }
     throw err(result.error)
   }
+}
+
+/** Elimina una unidad. En cascada se borran su historial de cambios
+ *  de chofer, sus talleres y sus permisos. */
+export async function deleteUnit(id: string) {
+  const { error } = await supabase.from('checador_units').delete().eq('id', id)
+  if (error) throw err(error)
 }
 
 /** Cambia el chofer de una unidad y deja el registro en el historial:

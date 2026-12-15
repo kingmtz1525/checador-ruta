@@ -17,6 +17,8 @@ export type TableroSheet =
   | { kind: 'nueva-checada'; point: LatLng }
   | { kind: 'editar-base'; name: string }
   | { kind: 'editar-checada'; checkpointId: string }
+  /** Elegir qué ruta trazar (el mapa ya no lleva selector de ruta). */
+  | { kind: 'elegir-ruta-trazo' }
 
 export interface TableroUiState {
   mode: TableroMode
@@ -53,6 +55,12 @@ export function openTableroSheet(
 /** Cerrar el sheet (X, guardar o cancelar): estado limpio. */
 export function closeTableroSheet(_state: TableroUiState): TableroUiState {
   return IDLE_TABLERO
+}
+
+/** Elegir la ruta en el picker de trazo: cierra el sheet y entra al
+ *  modo trazo de esa ruta (la ruta elegida la guarda Home). */
+export function chooseTraceRoute(_state: TableroUiState): TableroUiState {
+  return { mode: 'trace', sheet: null }
 }
 
 /** ¿Se puede abrir un sheet de edición tocando un marcador? Solo en

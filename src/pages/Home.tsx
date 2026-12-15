@@ -17,10 +17,12 @@ import {
   EditarChecadaSheet,
   NuevaBaseSheet,
   NuevaChecadaSheet,
+  TrazarRutaSheet,
 } from '../components/TableroSheets'
 import {
   addBase,
   addCheckpoint,
+  deleteBaseGroup,
   deleteCheckpoint,
   fetchAllBases,
   fetchAllCheckpointTimes,
@@ -71,7 +73,12 @@ import {
   validateBaseRename,
 } from '../lib/mapBases'
 import { buildSimPath } from '../lib/routePaths'
-import { orderRouteTabs } from '../lib/routeTabs'
+import {
+  loadLastRouteId,
+  orderRouteTabs,
+  resolveLastRouteId,
+  saveLastRouteId,
+} from '../lib/routeTabs'
 import {
   TEST_UNIT_NUMBER,
   createTestRun,
@@ -88,6 +95,7 @@ import {
   IDLE_TABLERO,
   canOpenEditSheet,
   cancelTableroMode,
+  chooseTraceRoute,
   closeTableroSheet,
   openTableroSheet,
   toggleTableroMode,
@@ -200,7 +208,22 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     null,
   )
   const [fullMapOpen, setFullMapOpen] = useState(false)
-  const [routeMenuOpen, setRouteMenuOpen] = useState(false)
+  // El mapa ya no lleva selector de ruta: la ruta se elige dentro de
+  // cada flujo (+ Checada, Trazar ruta, Nueva Base) y se recuerda la
+  // última elegida para preseleccionarla.
+  const [lastRouteRaw, setLastRouteRaw] = useState<string | null>(() => loadLastRouteId())
+  /** Ruta que se está trazando (solo en modo trazo). */
+  const [traceRouteId, setTraceRouteId] = useState<string | null>(null)
+  const orderedRoutes = useMemo(() => orderRouteTabs(allRoutes), [allRoutes])
+  const lastRouteId = resolveLastRouteId(lastRouteRaw, orderedRoutes)
+
+  /** Recuerda la ruta elegida en un flujo para preseleccionarla la
+   *  próxima vez. */
+  function rememberRoute(routeId: string) {
+    if (!routeId) return
+    setLastRouteRaw(routeId)
+    saveLastRouteId(routeId)
+  }
   /** Capa del mapa: una sola fuente de verdad para el mapa normal y
    *  el completo (se recuerda en localStorage). */
   const [mapLayerId, setMapLayerId] = useState<MapLayerId>(() => loadMapLayer())
@@ -232,11 +255,10 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     basesByIdRef.current = new Map(basesState.map((b) => [b.id, b]))
   }, [basesState, allRoutes])
 
-  // Recorridos guardados por ruta (polilíneas del mapa) y ruta
-  // seleccionada en el mapa: es la que se resalta y la que se traza.
+  // Recorridos guardados por ruta (polilíneas del mapa): todos con el
+  // mismo estilo; el de la ruta que se traza se resalta.
   const [pathsByRoute, setPathsByRoute] = useState<Map<string, LatLng[]>>(new Map())
   const pathsByRouteRef = useRef(new Map<string, LatLng[]>())
-  const [mapRouteId, setMapRouteId] = useState('')
   // Borrador del recorrido que se está trazando.
   const [draftPath, setDraftPath] = useState<LatLng[]>([])
   // Unidades de prueba (microbuses simulados PRUEBA, sin rol armado):
@@ -271,12 +293,6 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   useEffect(() => {
     pathsByRouteRef.current = pathsByRoute
   }, [pathsByRoute])
-
-  useEffect(() => {
-    if (!mapRouteId && allRoutes.length > 0) {
-      setMapRouteId(orderRouteTabs(allRoutes)[0].id)
-    }
-  }, [allRoutes, mapRouteId])
 
   // Escape cierra el mapa completo.
   useEffect(() => {
@@ -413,23 +429,40 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
    *  solo en modo trazo. */
   function applyUi(next: TableroUiState) {
     if (next.sheet?.kind !== 'editar-base') setBaseDraft(null)
-    if (next.mode !== 'trace') setDraftPath([])
+    if (next.mode !== 'trace') {
+      setDraftPath([])
+      setTraceRouteId(null)
+    }
     setUi(next)
   }
 
   /** Botón de la barra de acciones: activa su modo o lo cancela si ya
-   *  estaba activo. Entrar a trazar carga el recorrido guardado de la
-   *  ruta del mapa para editarlo. */
+   *  estaba activo. "Trazar ruta" primero pregunta qué ruta trazar
+   *  (sheet picker); tocarlo trazando cancela el trazo, y tocarlo con
+   *  el picker abierto lo cierra. */
   function handleAction(mode: Exclude<TableroMode, 'none'>) {
     if (!isOwner) return
-    if (mode === 'trace' && ui.mode !== 'trace') {
-      if (!mapRouteId) return
-      setBaseDraft(null)
-      setDraftPath([...(pathsByRoute.get(mapRouteId) ?? [])])
-      setUi({ mode: 'trace', sheet: null })
+    if (mode === 'trace') {
+      if (ui.mode === 'trace' || ui.sheet?.kind === 'elegir-ruta-trazo') {
+        applyUi(IDLE_TABLERO)
+        return
+      }
+      if (allRoutes.length === 0) return
+      applyUi(openTableroSheet(ui, { kind: 'elegir-ruta-trazo' }))
       return
     }
     applyUi(toggleTableroMode(ui, mode))
+  }
+
+  /** Elegir la ruta en el picker de trazo: se recuerda como última
+   *  usada, se carga su recorrido guardado para editarlo y se entra
+   *  al modo trazo de esa ruta. */
+  function handleChooseTraceRoute(routeId: string) {
+    rememberRoute(routeId)
+    setTraceRouteId(routeId)
+    setBaseDraft(null)
+    setDraftPath([...(pathsByRoute.get(routeId) ?? [])])
+    setUi(chooseTraceRoute(ui))
   }
 
   /** Tocar el mapa en un modo: + Base / + Checada abren su sheet con
@@ -442,15 +475,6 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     } else if (ui.mode === 'trace') {
       setDraftPath((prev) => [...prev, { lat, lng }])
     }
-  }
-
-  /** Cambiar la ruta del mapa: resalta su recorrido. Si se estaba
-   *  trazando, el trazo se cancela (el borrador era de la otra ruta);
-   *  si un sheet estaba abierto, se cierra (era de la ruta anterior). */
-  function handleRouteChange(routeId: string) {
-    setMapRouteId(routeId)
-    setRouteMenuOpen(false)
-    if (ui.mode === 'trace' || ui.sheet !== null) applyUi(IDLE_TABLERO)
   }
 
   /** Nombre de la base de origen de un sentido, para "#1 — después de
@@ -477,6 +501,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
       String(point.lng),
       input.radiusM,
     )
+    rememberRoute(input.routeId)
     await reloadBases()
     setMapError(null)
     applyUi(closeTableroSheet(ui))
@@ -486,6 +511,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   async function handleSaveNewCheckpoint(
     point: LatLng,
     input: {
+      routeId: string
       name: string
       direction: CheckpointDirection
       order: number
@@ -494,10 +520,10 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     },
   ) {
     const sameDirection = checkpointsState.filter(
-      (c) => c.route_id === mapRouteId && c.direction === input.direction,
+      (c) => c.route_id === input.routeId && c.direction === input.direction,
     )
     const created = await addCheckpoint({
-      routeId: mapRouteId,
+      routeId: input.routeId,
       name: input.name,
       orderIndex: input.order,
       direction: input.direction,
@@ -510,6 +536,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     const changed = changedAssignments(sameDirection, insertionRenumber(sameDirection, input.order))
     if (changed.length > 0) await updateCheckpointOrders(changed)
     if (input.minutes !== null) await saveCheckpointAllDayTime(created.id, input.minutes)
+    rememberRoute(input.routeId)
     await reloadCheckpoints()
     setMapError(null)
     applyUi(closeTableroSheet(ui))
@@ -606,14 +633,25 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
     pushNotice(`Base ${rename.name} guardada.`)
   }
 
-  /** Guardar el recorrido trazado: reemplaza el de la ruta del mapa
-   *  (con 0 puntos, lo borra). */
+  /** Eliminar la base en edición: borra TODAS las filas con ese
+   *  nombre (CENTRAL vive en las 4 rutas). Al confirmar, el sheet se
+   *  cierra y el marcador desaparece del mapa. */
+  async function handleDeleteBase(name: string) {
+    await deleteBaseGroup(name)
+    await reloadBases()
+    setMapError(null)
+    applyUi(closeTableroSheet(ui))
+    pushNotice(`Base ${name} eliminada.`)
+  }
+
+  /** Guardar el recorrido trazado: reemplaza el de la ruta que se
+   *  está trazando (con 0 puntos, lo borra). */
   async function handleSavePath() {
-    if (!mapRouteId) return
+    if (!traceRouteId) return
     try {
-      await saveRoutePath(mapRouteId, draftPath)
+      await saveRoutePath(traceRouteId, draftPath)
       await reloadPaths()
-      const routeName = routeNames.get(mapRouteId) ?? 'ruta'
+      const routeName = routeNames.get(traceRouteId) ?? 'ruta'
       const count = draftPath.length
       setMapError(null)
       applyUi(IDLE_TABLERO)
@@ -968,15 +1006,17 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
 
   const testActive = testRuns.some((r) => !r.finished)
 
+  // Recorridos: todos con el mismo estilo; solo se resalta el de la
+  // ruta que se está trazando.
   const mapRoutePaths = useMemo(
     () =>
       allRoutes.map((r) => ({
         routeId: r.id,
         routeName: r.name,
         points: pathsByRoute.get(r.id) ?? [],
-        selected: r.id === mapRouteId,
+        highlighted: ui.mode === 'trace' && r.id === traceRouteId,
       })),
-    [allRoutes, pathsByRoute, mapRouteId],
+    [allRoutes, pathsByRoute, ui.mode, traceRouteId],
   )
 
   const mapCheckpoints: MapCheckpoint[] = useMemo(
@@ -995,17 +1035,20 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
   )
 
   const lastNotice = notices[0] ?? null
-  const orderedRoutes = orderRouteTabs(allRoutes)
-  const mapRouteName = routeNames.get(mapRouteId) ?? ''
+  const traceRouteName = traceRouteId ? (routeNames.get(traceRouteId) ?? '') : ''
   const sheet = ui.sheet
   const editingCheckpoint =
     sheet?.kind === 'editar-checada'
       ? (checkpointsState.find((c) => c.id === sheet.checkpointId) ?? null)
       : null
-  const editingBaseRadius =
+  const editingBaseGroup =
     sheet?.kind === 'editar-base'
-      ? (groupBasesByName(basesState).find((g) => g.name === sheet.name)?.radiusM ?? 100)
-      : 100
+      ? groupBasesByName(basesState).find((g) => g.name === sheet.name)
+      : undefined
+  const editingBaseRadius = editingBaseGroup?.radiusM ?? 100
+  const editingBaseRouteCount = editingBaseGroup
+    ? new Set(editingBaseGroup.routeIds).size
+    : 1
 
   if (loading) {
     return (
@@ -1052,42 +1095,6 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
         onBaseDrag={handleBaseDrag}
         layerId={mapLayerId}
       />
-      {/* Arriba a la izquierda: selector compacto de ruta. */}
-      <div className="map-float map-float--tl">
-        <button
-          type="button"
-          className="map-chip-btn"
-          aria-haspopup="listbox"
-          aria-expanded={routeMenuOpen}
-          onClick={() => setRouteMenuOpen((v) => !v)}
-        >
-          <span>{mapRouteName || 'Ruta'}</span>
-          <span aria-hidden="true">▼</span>
-        </button>
-        {routeMenuOpen && (
-          <>
-            <div
-              className="route-menu-backdrop"
-              aria-hidden="true"
-              onClick={() => setRouteMenuOpen(false)}
-            />
-            <div className="route-menu" role="listbox" aria-label="Ruta del mapa">
-              {orderedRoutes.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  role="option"
-                  aria-selected={r.id === mapRouteId}
-                  className={`route-menu-item${r.id === mapRouteId ? ' route-menu-item--on' : ''}`}
-                  onClick={() => handleRouteChange(r.id)}
-                >
-                  {r.name}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
       {/* Arriba a la derecha: mapa completo y switch de capas. */}
       <div className="map-float map-float--tr">
         {fullMapOpen ? (
@@ -1142,6 +1149,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
       {ui.mode === 'trace' && (
         <div className="map-tracebar">
           <span className="map-trace-count">
+            {traceRouteName ? `${traceRouteName} · ` : ''}
             {draftPath.length} punto{draftPath.length === 1 ? '' : 's'}
           </span>
           <button
@@ -1195,8 +1203,12 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
       </button>
       <button
         type="button"
-        className={`action-btn${ui.mode === 'trace' ? ' action-btn--on' : ''}`}
-        aria-pressed={ui.mode === 'trace'}
+        className={`action-btn${
+          ui.mode === 'trace' || ui.sheet?.kind === 'elegir-ruta-trazo'
+            ? ' action-btn--on'
+            : ''
+        }`}
+        aria-pressed={ui.mode === 'trace' || ui.sheet?.kind === 'elegir-ruta-trazo'}
         onClick={() => handleAction('trace')}
       >
         <RouteIcon />
@@ -1276,7 +1288,7 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           key={`nueva-base-${sheet.point.lat}-${sheet.point.lng}`}
           point={sheet.point}
           routes={orderedRoutes}
-          defaultRouteId={mapRouteId}
+          defaultRouteId={lastRouteId}
           onClose={() => applyUi(closeTableroSheet(ui))}
           onSave={(input) => handleSaveNewBase(sheet.point, input)}
         />
@@ -1284,9 +1296,10 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
       {sheet?.kind === 'nueva-checada' && (
         <NuevaChecadaSheet
           key={`nueva-checada-${sheet.point.lat}-${sheet.point.lng}`}
-          routeName={mapRouteName}
-          checkpoints={checkpointsState.filter((c) => c.route_id === mapRouteId)}
-          originNameFor={(direction) => originNameFor(mapRouteId, direction)}
+          routes={orderedRoutes}
+          defaultRouteId={lastRouteId}
+          checkpoints={checkpointsState}
+          originNameFor={originNameFor}
           onClose={() => applyUi(closeTableroSheet(ui))}
           onSave={(input) => handleSaveNewCheckpoint(sheet.point, input)}
         />
@@ -1297,11 +1310,13 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           name={sheet.name}
           draft={baseDraft}
           radiusM={editingBaseRadius}
+          routeCount={editingBaseRouteCount}
           onDraftChange={(coords) =>
             setBaseDraft({ name: sheet.name, lat: coords.lat, lng: coords.lng })
           }
           onClose={() => applyUi(closeTableroSheet(ui))}
           onSave={(input) => handleSaveEditBase(input)}
+          onDelete={() => handleDeleteBase(sheet.name)}
         />
       )}
       {sheet?.kind === 'editar-checada' && editingCheckpoint && (
@@ -1316,6 +1331,15 @@ export default function Home({ userId, level }: { userId: string; level: UserLev
           onClose={() => applyUi(closeTableroSheet(ui))}
           onSave={(input) => handleSaveEditCheckpoint(editingCheckpoint, input)}
           onDelete={() => handleDeleteCheckpoint(editingCheckpoint)}
+        />
+      )}
+      {sheet?.kind === 'elegir-ruta-trazo' && (
+        <TrazarRutaSheet
+          routes={orderedRoutes}
+          pathsByRoute={pathsByRoute}
+          lastRouteId={lastRouteId}
+          onClose={() => applyUi(closeTableroSheet(ui))}
+          onChoose={handleChooseTraceRoute}
         />
       )}
     </div>

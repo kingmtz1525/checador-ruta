@@ -306,8 +306,13 @@ export default function DriversPage({ userId }: { userId: string }) {
         <DriverFormSheet
           driver={sheet === 'nuevo' ? null : sheet}
           userId={userId}
+          units={units}
           onClose={() => setSheet(null)}
           onSaved={() => {
+            setSheet(null)
+            void load()
+          }}
+          onDeleted={() => {
             setSheet(null)
             void load()
           }}

@@ -18,7 +18,10 @@ import {
   checkpointOrderOptions,
   checkpointPosition,
 } from '../lib/checkpointOrder'
+import { baseDeleteConfirmText } from '../lib/mapBases'
+import { routePathStatusLabel } from '../lib/routeTabs'
 import { handleSheetFocus } from './sheetFocus'
+import { SheetDelete } from './SheetDelete'
 
 /** Radios de geocerca que ofrece el selector de base. */
 export const BASE_RADIUS_OPTIONS = [30, 50, 100, 150]
@@ -290,19 +293,27 @@ function parseTolerance(value: string): number {
 }
 
 export function NuevaChecadaSheet({
-  routeName,
+  routes,
+  defaultRouteId,
   checkpoints,
   originNameFor,
   onClose,
   onSave,
 }: {
-  routeName: string
-  /** Checadas de la ruta del mapa (ambos sentidos). */
+  /** Rutas para el selector (orden canónico); el mapa ya no lleva
+   *  selector de ruta, se elige aquí. */
+  routes: Route[]
+  /** Última ruta usada, preseleccionada. */
+  defaultRouteId: string
+  /** Checadas de TODAS las rutas (ambos sentidos); se filtran por la
+   *  ruta y el sentido elegidos para el orden "#k — después de X". */
   checkpoints: Checkpoint[]
-  /** Nombre de la base de origen según el sentido (CENTRAL / destino). */
-  originNameFor: (direction: CheckpointDirection) => string
+  /** Nombre de la base de origen según ruta y sentido (CENTRAL /
+   *  destino). */
+  originNameFor: (routeId: string, direction: CheckpointDirection) => string
   onClose: () => void
   onSave: (input: {
+    routeId: string
     name: string
     direction: CheckpointDirection
     order: number
@@ -310,6 +321,7 @@ export function NuevaChecadaSheet({
     toleranceMin: number
   }) => Promise<void>
 }) {
+  const [routeId, setRouteId] = useState(defaultRouteId)
   const [name, setName] = useState('')
   const [direction, setDirection] = useState<CheckpointDirection>('salida')
   const [order, setOrder] = useState<number | null>(null)
@@ -318,15 +330,30 @@ export function NuevaChecadaSheet({
   const { busy, error, run } = useSheetSave()
 
   const options = checkpointOrderOptions(
-    checkpoints.filter((c) => c.direction === direction),
-    originNameFor(direction),
+    checkpoints.filter((c) => c.route_id === routeId && c.direction === direction),
+    originNameFor(routeId, direction),
   )
   // Por defecto, al final de la ruta.
   const selectedOrder = order ?? options.length
 
   return (
-    <BottomSheet title={`Nuevo Punto de Checada (Ruta ${routeName})`} onClose={onClose}>
+    <BottomSheet title="Nuevo Punto de Checada" onClose={onClose}>
       <div className="sheet-form">
+        <SheetField label="Ruta">
+          <select
+            value={routeId}
+            onChange={(e) => {
+              setRouteId(e.target.value)
+              setOrder(null)
+            }}
+          >
+            {routes.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </SheetField>
         <SheetField label="Sentido">
           <DirectionSegmented
             value={direction}
@@ -365,11 +392,12 @@ export function NuevaChecadaSheet({
         <SheetSave
           label="Guardar checada"
           busy={busy}
-          disabled={!name.trim()}
+          disabled={!name.trim() || !routeId}
           error={error}
           onSave={() =>
             void run(() =>
               onSave({
+                routeId,
                 name: name.trim(),
                 direction,
                 order: selectedOrder,
@@ -445,8 +473,11 @@ export function EditarChecadaSheet({
   const minutesDisabled = timesKind === 'loading' || timesKind === 'multi'
 
   return (
-    <BottomSheet title={`Editar punto de checada (Ruta ${routeName})`} onClose={onClose}>
+    <BottomSheet title="Editar punto de checada" onClose={onClose}>
       <div className="sheet-form">
+        <SheetField label="Ruta">
+          <div className="sheet-coords-value">{routeName}</div>
+        </SheetField>
         <SheetField label="Sentido">
           <DirectionSegmented value={checkpoint.direction} disabled />
         </SheetField>
@@ -513,18 +544,26 @@ export function EditarBaseSheet({
   name: initialName,
   draft,
   radiusM: initialRadiusM,
+  routeCount = 1,
   onDraftChange,
   onClose,
   onSave,
+  onDelete,
 }: {
   name: string
   /** Posición en pantalla (borrador): se actualiza al arrastrar la base
    *  en el mapa o al ubicarla con coordenadas de Google Maps. */
   draft: LatLng
   radiusM: number
+  /** En cuántas rutas vive esta base (CENTRAL: 4); la confirmación de
+   *  eliminar avisa que se borra de todas. */
+  routeCount?: number
   onDraftChange: (coords: LatLng) => void
   onClose: () => void
   onSave: (input: { name: string; radiusM: number }) => Promise<void>
+  /** Elimina la base (todas sus filas); Home cierra y el marcador
+   *  desaparece. Sin esto, no se ofrece eliminar. */
+  onDelete?: () => Promise<void>
 }) {
   const [name, setName] = useState(initialName)
   const [radiusM, setRadiusM] = useState(initialRadiusM)
@@ -605,6 +644,70 @@ export function EditarBaseSheet({
           type="button"
           className="btn btn-ghost sheet-cta"
           disabled={busy}
+          onClick={onClose}
+        >
+          Cancelar
+        </button>
+        {onDelete && (
+          <SheetDelete
+            label="Eliminar base"
+            confirmText={baseDeleteConfirmText(initialName, routeCount)}
+            busy={busy}
+            onDelete={() => void run(onDelete)}
+          />
+        )}
+      </div>
+    </BottomSheet>
+  )
+}
+
+// ---------- Elegir ruta para trazar ----------
+
+/** Picker de "Trazar ruta": el mapa ya no lleva selector de ruta, así
+ *  que al tocar Trazar ruta se pregunta qué ruta trazar. Cada botón
+ *  dice el estado de su recorrido guardado. */
+export function TrazarRutaSheet({
+  routes,
+  pathsByRoute,
+  lastRouteId,
+  onClose,
+  onChoose,
+}: {
+  routes: Route[]
+  /** Recorridos guardados por ruta (para el estado de cada una). */
+  pathsByRoute: Map<string, LatLng[]>
+  /** Última ruta usada: se marca en la lista. */
+  lastRouteId: string
+  onClose: () => void
+  onChoose: (routeId: string) => void
+}) {
+  return (
+    <BottomSheet title="¿Qué ruta vas a trazar?" onClose={onClose}>
+      <div className="sheet-form">
+        <div className="option-list" role="listbox" aria-label="Ruta a trazar">
+          {routes.map((r) => {
+            const count = pathsByRoute.get(r.id)?.length ?? 0
+            return (
+              <button
+                key={r.id}
+                type="button"
+                role="option"
+                aria-selected={r.id === lastRouteId}
+                className={`option-row${r.id === lastRouteId ? ' option-row--on' : ''}`}
+                onClick={() => onChoose(r.id)}
+              >
+                <span className="option-title">{r.name}</span>
+                <span className="option-hint">
+                  {routePathStatusLabel(count)}
+                  {r.id === lastRouteId ? ' · última usada' : ''}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        <button
+          type="button"
+          className="btn btn-ghost sheet-cta"
           onClick={onClose}
         >
           Cancelar

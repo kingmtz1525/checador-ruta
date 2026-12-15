@@ -200,3 +200,13 @@ export function validateBaseRename(
   }
   return { ok: true, name }
 }
+
+/** Texto de confirmación al eliminar una base: si el lugar vive en
+ *  más de una ruta (CENTRAL está en las 4), avisa que se elimina de
+ *  todas. Puro, para probarlo. */
+export function baseDeleteConfirmText(name: string, routeCount: number): string {
+  if (routeCount > 1) {
+    return `¿Eliminar la base ${name}? La base ${name} está en ${routeCount} rutas y se elimina de todas.`
+  }
+  return `¿Eliminar la base ${name}? Se elimina del mapa.`
+}

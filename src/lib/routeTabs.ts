@@ -35,3 +35,52 @@ export function nextRouteId(routes: Route[], currentId: string): string {
   const i = routes.findIndex((r) => r.id === currentId)
   return routes[(i + 1) % routes.length].id
 }
+
+// ---------- Última ruta usada en el Tablero ----------
+//
+// El mapa ya no lleva selector de ruta: la ruta se elige dentro de
+// cada flujo (+ Checada, Trazar ruta, Nueva Base) y se recuerda la
+// última elegida para preseleccionarla la próxima vez.
+
+/** Clave de localStorage con la última ruta elegida en el Tablero. */
+export const LAST_ROUTE_STORAGE_KEY = 'checador-last-route'
+
+/** Última ruta válida para preseleccionar: la guardada si sigue en la
+ *  lista; si no hay guardada (o ya no existe), la primera en orden
+ *  canónico. '' cuando no hay rutas. Puro, para probarlo. */
+export function resolveLastRouteId(
+  stored: string | null | undefined,
+  routes: Route[],
+): string {
+  if (stored && routes.some((r) => r.id === stored)) return stored
+  return orderRouteTabs(routes)[0]?.id ?? ''
+}
+
+/** Última ruta guardada en localStorage (sin validar), o null. */
+export function loadLastRouteId(): string | null {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
+    return null
+  }
+  try {
+    return window.localStorage.getItem(LAST_ROUTE_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+/** Recuerda la ruta elegida. No rompe si no hay almacenamiento. */
+export function saveLastRouteId(routeId: string): void {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') return
+  try {
+    window.localStorage.setItem(LAST_ROUTE_STORAGE_KEY, routeId)
+  } catch {
+    // Sin almacenamiento: la ruta se olvida al recargar, nada más.
+  }
+}
+
+/** Estado del recorrido guardado de una ruta, para el picker de
+ *  "Trazar ruta": "sin recorrido", "1 punto" o "12 puntos". */
+export function routePathStatusLabel(pointCount: number): string {
+  if (pointCount <= 0) return 'sin recorrido'
+  return pointCount === 1 ? '1 punto' : `${pointCount} puntos`
+}

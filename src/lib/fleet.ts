@@ -349,6 +349,31 @@ export function driverContextsLabel(contexts: DriverUnitContext[]): string {
     .join(', ')
 }
 
+// ---------- Confirmaciones de borrado (editar unidad / chofer) ----------
+
+/** Texto de confirmación al eliminar una unidad: avisa que su
+ *  historial de cambios de chofer se borra con ella (cascada). */
+export function unitDeleteConfirmText(unit: Unit): string {
+  return `¿Eliminar la unidad ${unit.unit_number}? Se borra también su historial de cambios de chofer.`
+}
+
+/** Texto de confirmación al eliminar un chofer: si está asignado como
+ *  planta o suplente en alguna unidad, avisa unidad por unidad que
+ *  quedará sin ese chofer (la FK pone NULL sola). Sin asignaciones,
+ *  confirmación simple. */
+export function driverDeleteConfirmText(driver: Driver, units: Unit[]): string {
+  const base = `¿Eliminar al chofer ${driver.name}?`
+  const contexts = driverUnits(driver.id, units)
+  if (contexts.length === 0) return `${base} Esta acción no se puede deshacer.`
+  const warnings = contexts.map(
+    (c) =>
+      `Está asignado a ${c.unit.unit_number}; esa unidad quedará sin chofer ${
+        c.role === 'planta' ? 'de planta' : 'suplente'
+      }.`,
+  )
+  return [base, ...warnings].join(' ')
+}
+
 // ---------- Choferes e historial ----------
 
 export const LICENSE_TYPES = [

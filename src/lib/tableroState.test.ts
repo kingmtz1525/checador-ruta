@@ -3,6 +3,7 @@ import {
   IDLE_TABLERO,
   canOpenEditSheet,
   cancelTableroMode,
+  chooseTraceRoute,
   closeTableroSheet,
   openTableroSheet,
   toggleTableroMode,
@@ -82,6 +83,15 @@ describe('tableroState (un solo estado activo)', () => {
     expect(closeTableroSheet(withSheet)).toEqual(IDLE_TABLERO)
     const active: TableroUiState = { mode: 'add-base', sheet: null }
     expect(cancelTableroMode(active)).toEqual(IDLE_TABLERO)
+  })
+
+  it('el picker de trazo es un sheet más y elegir ruta entra a trazar', () => {
+    const picker = openTableroSheet(IDLE_TABLERO, { kind: 'elegir-ruta-trazo' })
+    expect(picker).toEqual({ mode: 'none', sheet: { kind: 'elegir-ruta-trazo' } })
+    expect(canOpenEditSheet(picker)).toBe(false)
+    expect(chooseTraceRoute(picker)).toEqual({ mode: 'trace', sheet: null })
+    // Cancelar el picker (X) vuelve al estado limpio sin trazar.
+    expect(closeTableroSheet(picker)).toEqual(IDLE_TABLERO)
   })
 
   it('con modo activo o sheet abierto no se abren sheets de edición', () => {

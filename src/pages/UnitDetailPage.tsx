@@ -341,6 +341,7 @@ export default function UnitDetailPage({ userId }: { userId: string }) {
           drivers={drivers}
           onClose={() => setSheet(null)}
           onSaved={closeAndReload}
+          onDeleted={() => navigate('/unidades')}
         />
       )}
       {sheet === 'cambiar' && (

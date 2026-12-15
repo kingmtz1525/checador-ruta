@@ -8,21 +8,24 @@
 
 import { useState, type ReactNode } from 'react'
 import type { Driver, Route, Unit, UnitStatus } from '../lib/checador'
-import { changeDriver, saveDriver, saveUnit } from '../lib/data'
+import { changeDriver, deleteDriver, deleteUnit, saveDriver, saveUnit } from '../lib/data'
 import {
   DOC_STATUS_LABELS,
   LICENSE_TYPES,
   UNIT_STATUS_LABELS,
   docStatus,
+  driverDeleteConfirmText,
   expiryLabel,
   formatPhone,
   isValidPhone,
   phoneDigits,
   telHref,
+  unitDeleteConfirmText,
   type DocStatus,
 } from '../lib/fleet'
 import { orderRouteTabs } from '../lib/routeTabs'
 import { handleSheetFocus } from './sheetFocus'
+import { SheetDelete } from './SheetDelete'
 
 // ---------- Iconos (SVG de trazo, heredan el color) ----------
 
@@ -270,14 +273,22 @@ function SheetSave({
 export function DriverFormSheet({
   driver,
   userId,
+  units = [],
   onClose,
   onSaved,
+  onDeleted,
 }: {
   /** Null = nuevo chofer. */
   driver: Driver | null
   userId: string
+  /** Unidades actuales: para avisar en la confirmación de eliminar si
+   *  el chofer está asignado como planta o suplente en alguna. */
+  units?: Unit[]
   onClose: () => void
   onSaved: () => void
+  /** Tras eliminar el chofer (la página cierra y refresca). Sin esto,
+   *  no se ofrece eliminar. */
+  onDeleted?: () => void
 }) {
   const [name, setName] = useState(driver?.name ?? '')
   const [phone, setPhone] = useState(driver ? formatPhone(driver.phone) : '')
@@ -389,6 +400,19 @@ export function DriverFormSheet({
           error={error}
           onSave={save}
         />
+        {driver && onDeleted && (
+          <SheetDelete
+            label="Eliminar chofer"
+            confirmText={driverDeleteConfirmText(driver, units)}
+            busy={busy}
+            onDelete={() =>
+              void run(async () => {
+                await deleteDriver(driver.id)
+                onDeleted()
+              })
+            }
+          />
+        )}
       </div>
     </BottomSheet>
   )
@@ -403,6 +427,7 @@ export function UnitFormSheet({
   drivers,
   onClose,
   onSaved,
+  onDeleted,
 }: {
   /** Null = nueva unidad. */
   unit: Unit | null
@@ -411,6 +436,10 @@ export function UnitFormSheet({
   drivers: Driver[]
   onClose: () => void
   onSaved: () => void
+  /** Tras eliminar la unidad (la página cierra/refresca o regresa a
+   *  /unidades si se eliminó desde el detalle). Sin esto, no se
+   *  ofrece eliminar. */
+  onDeleted?: () => void
 }) {
   const [unitNumber, setUnitNumber] = useState(unit?.unit_number ?? '')
   const [plates, setPlates] = useState(unit?.plates ?? '')
@@ -580,6 +609,19 @@ export function UnitFormSheet({
           error={error}
           onSave={save}
         />
+        {unit && onDeleted && (
+          <SheetDelete
+            label="Eliminar unidad"
+            confirmText={unitDeleteConfirmText(unit)}
+            busy={busy}
+            onDelete={() =>
+              void run(async () => {
+                await deleteUnit(unit.id)
+                onDeleted()
+              })
+            }
+          />
+        )}
       </div>
     </BottomSheet>
   )
