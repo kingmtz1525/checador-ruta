@@ -213,7 +213,7 @@ export const UNIT_FILTERS: { value: UnitFilter; label: string }[] = [
   { value: 'todas', label: 'Todas' },
   { value: 'activas', label: 'Activas' },
   { value: 'taller', label: 'Taller' },
-  { value: 'documentos', label: 'Documentos por vencer' },
+  { value: 'documentos', label: 'Docs. por vencer' },
 ]
 
 export const UNIT_STATUS_LABELS: Record<UnitStatus, string> = {
@@ -224,7 +224,7 @@ export const UNIT_STATUS_LABELS: Record<UnitStatus, string> = {
 
 /** Filtra unidades por ruta asignada (null = todas), chip de estado y
  *  búsqueda (número económico, placas, chofer de planta o suplente).
- *  "Documentos por vencer" deja las que tienen alguna alerta de
+ *  "Docs. por vencer" deja las que tienen alguna alerta de
  *  documento. Las unidades sin ruta solo salen con routeId null. */
 export function filterUnits(
   units: Unit[],

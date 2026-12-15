@@ -13,7 +13,8 @@
      630   banner del modo activo y barra de trazo
      800   modal genérico (.overlay)
      900   overlay de mapa completo
-     1000  bottom sheets del Tablero (sobre el mapa completo)
+     990   fondo oscurecido de los sheets de flotilla (Unidades/Choferes)
+     1000  bottom sheets (sobre el mapa completo)
      3000  fondo oscuro del menú lateral
      3001  menú lateral (drawer): la capa más alta, nada se ve encima */
 
@@ -1457,6 +1458,56 @@ button.chip { font: inherit; cursor: pointer; }
   min-height: 50px;
 }
 
+/* Sheets de flotilla (Unidades/Choferes): fondo oscurecido detrás,
+   encabezado fijo, cuerpo con scroll interno y pie fijo con el
+   botón de guardar. El sheet es columna flex y ya no desplaza él:
+   desplaza .sheet-body. Con el teclado abierto el sheet se encoge
+   (max-height en dvh) y el pie queda sobre el teclado. */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 990;
+  background: rgb(15 23 42 / 0.5);
+}
+
+.sheet--fleet {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.sheet--fleet .sheet-handle {
+  flex-shrink: 0;
+  margin: 0.45rem auto 0.3rem;
+}
+
+.sheet--fleet .sheet-head {
+  flex-shrink: 0;
+  margin-bottom: 0;
+  padding: 0.1rem 1rem 0.65rem;
+}
+
+.sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 1rem;
+  padding: 0.15rem 1rem 1rem;
+}
+
+.sheet-foot {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 1rem calc(0.7rem + env(safe-area-inset-bottom));
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 16px rgb(15 23 42 / 0.08);
+}
+
 /* Eliminar dentro del sheet de edición: separado del Guardar por una
    línea; la confirmación vive en el mismo sheet. */
 .sheet-delete {
@@ -1546,16 +1597,17 @@ button.chip { font: inherit; cursor: pointer; }
   gap: 0.8rem;
 }
 
+/* Buscador a todo el ancho y botón de alta justo debajo, para que el
+   texto del buscador nunca se apachurre ni se corte. */
 .fleet-head {
   display: flex;
+  flex-direction: column;
   gap: 0.6rem;
-  align-items: stretch;
 }
 
 .fleet-search {
   position: relative;
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   display: flex;
   align-items: center;
 }
@@ -1575,8 +1627,15 @@ button.chip { font: inherit; cursor: pointer; }
   background: #fff;
 }
 
+/* Un poco más chico que el texto tecleado: el placeholder completo
+   ("Buscar por número económico o placas...") cabe sin cortarse. */
+.fleet-search input::placeholder {
+  font-size: 0.9rem;
+}
+
 .fleet-add {
-  flex-shrink: 0;
+  width: 100%;
+  min-height: 50px;
   white-space: nowrap;
 }
 
@@ -1725,12 +1784,18 @@ button.chip { font: inherit; cursor: pointer; }
 .alert-line svg { width: 17px; height: 17px; flex-shrink: 0; }
 .alert-line--bad { color: #dc2626; }
 
-/* Filtros en chips (Unidades) */
+/* Filtros en chips (Unidades y Choferes): la fila sangra hasta los
+   bordes de la pantalla y el padding lateral deja el primer chip
+   ("Todas") completo y alineado con las tarjetas; al desplazar, el
+   último también conserva su margen. */
 .filter-chips {
   display: flex;
   gap: 0.45rem;
   overflow-x: auto;
-  padding-bottom: 0.15rem;
+  margin-inline: -0.9rem;
+  padding: 0 0.9rem 0.15rem;
+  scroll-padding-inline: 0.9rem;
+  scroll-behavior: smooth;
   scrollbar-width: none;
 }
 
@@ -1742,7 +1807,7 @@ button.chip { font: inherit; cursor: pointer; }
   font-size: 0.88rem;
   font-weight: 700;
   min-height: 40px;
-  padding: 0.4rem 0.85rem;
+  padding: 0.4rem 16px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: #fff;
@@ -1863,8 +1928,80 @@ button.chip { font: inherit; cursor: pointer; }
   font-size: 0.8rem;
 }
 
+/* Campo de fecha: sin la flecha del navegador; ícono de calendario
+   propio a la derecha y "Seleccionar fecha" cuando está vacío. El
+   indicador nativo invisible cubre todo el campo, así el toque en
+   cualquier parte abre el selector de fecha del teléfono. */
+.date-field {
+  position: relative;
+  display: block;
+}
+
+.date-field input {
+  position: relative;
+  padding-right: 2.7rem;
+}
+
+.date-field input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Vacío: se ocultan los segmentos nativos (dd/mm/aaaa) y se muestra
+   el texto guía superpuesto. */
+.date-field input.date-field-empty {
+  color: transparent;
+}
+
+.date-field input.date-field-empty::-webkit-datetime-edit {
+  color: transparent;
+}
+
+.date-field-placeholder {
+  position: absolute;
+  left: 0.7rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.date-field-icon {
+  position: absolute;
+  right: 0.7rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.date-field-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Bloque de documentación dentro del sheet: fondo gris muy claro
+   que lo separa de los datos generales. */
+.sheet-docs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-top: 0.25rem;
+  padding: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #f8fafc;
+}
+
 .sheet-section {
-  margin: 0.35rem 0 0;
+  margin: 0;
   font-weight: 800;
   color: var(--accent-ink);
   font-size: 0.92rem;

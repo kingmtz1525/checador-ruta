@@ -72,6 +72,16 @@ export function SearchIcon() {
   )
 }
 
+export function CalendarIcon() {
+  return (
+    <SvgIcon>
+      <rect x="3.5" y="5" width="17" height="16" rx="2.5" />
+      <path d="M3.5 10h17" />
+      <path d="M8 3v4M16 3v4" />
+    </SvgIcon>
+  )
+}
+
 // ---------- Semáforo de documentos ----------
 
 const DOC_DOT_CLASS: Record<DocStatus, string> = {
@@ -157,26 +167,43 @@ export function CallButton({
 
 // ---------- Bottom sheet base (mismo estilo que el Tablero) ----------
 
+/** Bottom sheet de flotilla: fondo oscurecido detrás (tocarlo cierra),
+ *  encabezado fijo con título y ✕, cuerpo con scroll interno y pie
+ *  fijo con el botón de guardar, siempre visible. El cuerpo es el
+ *  que desplaza; el sheet completo se encoge con el teclado
+ *  (max-height en dvh) y el pie queda sobre él. */
 function BottomSheet({
   title,
   onClose,
+  footer,
   children,
 }: {
   title: string
   onClose: () => void
+  /** Pie fijo (botón de guardar y su error). */
+  footer?: ReactNode
   children: ReactNode
 }) {
   return (
-    <div className="sheet" role="dialog" aria-label={title} onFocus={handleSheetFocus}>
-      <div className="sheet-handle" aria-hidden="true" />
-      <div className="sheet-head">
-        <h2>{title}</h2>
-        <button type="button" className="modal-x" onClick={onClose} aria-label="Cerrar">
-          ×
-        </button>
+    <>
+      <div className="sheet-backdrop" onClick={onClose} aria-hidden="true" />
+      <div
+        className="sheet sheet--fleet"
+        role="dialog"
+        aria-label={title}
+        onFocus={handleSheetFocus}
+      >
+        <div className="sheet-handle" aria-hidden="true" />
+        <div className="sheet-head">
+          <h2>{title}</h2>
+          <button type="button" className="modal-x" onClick={onClose} aria-label="Cerrar">
+            ×
+          </button>
+        </div>
+        <div className="sheet-body">{children}</div>
+        {footer && <div className="sheet-foot">{footer}</div>}
       </div>
-      {children}
-    </div>
+    </>
   )
 }
 
@@ -198,7 +225,10 @@ function SheetField({
   )
 }
 
-/** Campo de fecha con su punto semáforo en vivo junto a la etiqueta. */
+/** Campo de fecha con su punto semáforo en vivo junto a la etiqueta.
+ *  Sin flecha desplegable: ícono de calendario a la derecha y texto
+ *  "Seleccionar fecha" cuando está vacío; el toque sigue abriendo el
+ *  selector nativo (el indicador nativo invisible cubre el campo). */
 function ExpiryField({
   label,
   value,
@@ -218,7 +248,23 @@ function ExpiryField({
         </span>
       }
     >
-      <input type="date" value={value} onChange={(e) => onChange(e.target.value)} />
+      <span className="date-field">
+        <input
+          type="date"
+          className={value ? undefined : 'date-field-empty'}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={label}
+        />
+        {!value && (
+          <span className="date-field-placeholder" aria-hidden="true">
+            Seleccionar fecha
+          </span>
+        )}
+        <span className="date-field-icon" aria-hidden="true">
+          <CalendarIcon />
+        </span>
+      </span>
     </SheetField>
   )
 }
@@ -328,7 +374,18 @@ export function DriverFormSheet({
   }
 
   return (
-    <BottomSheet title={driver ? 'Editar chofer' : 'Nuevo Chofer'} onClose={onClose}>
+    <BottomSheet
+      title={driver ? 'Editar chofer' : 'Nuevo Chofer'}
+      onClose={onClose}
+      footer={
+        <SheetSave
+          label={driver ? 'Guardar cambios' : 'Guardar chofer'}
+          busy={busy}
+          error={error}
+          onSave={save}
+        />
+      }
+    >
       <div className="sheet-form">
         <SheetField label="Nombre completo">
           <input
@@ -394,12 +451,6 @@ export function DriverFormSheet({
             />
           </>
         )}
-        <SheetSave
-          label={driver ? 'Guardar cambios' : 'Guardar chofer'}
-          busy={busy}
-          error={error}
-          onSave={save}
-        />
         {driver && onDeleted && (
           <SheetDelete
             label="Eliminar chofer"
@@ -494,7 +545,18 @@ export function UnitFormSheet({
   }
 
   return (
-    <BottomSheet title={unit ? `Editar unidad ${unit.unit_number}` : 'Nueva Unidad'} onClose={onClose}>
+    <BottomSheet
+      title={unit ? `Editar unidad ${unit.unit_number}` : 'Nueva Unidad'}
+      onClose={onClose}
+      footer={
+        <SheetSave
+          label={unit ? 'Guardar cambios' : 'Guardar unidad'}
+          busy={busy}
+          error={error}
+          onSave={save}
+        />
+      }
+    >
       <div className="sheet-form">
         <div className="sheet-row">
           <SheetField label="Número económico">
@@ -573,42 +635,38 @@ export function UnitFormSheet({
             ))}
           </select>
         </SheetField>
-        <p className="sheet-section">Documentación de la unidad</p>
-        <SheetField label="Número de concesión / permiso">
-          <input
-            value={concessionNumber}
-            onChange={(e) => setConcessionNumber(e.target.value)}
-            maxLength={40}
+        <div className="sheet-docs">
+          <p className="sheet-section">Documentación de la unidad</p>
+          <SheetField label="Número de concesión / permiso">
+            <input
+              value={concessionNumber}
+              onChange={(e) => setConcessionNumber(e.target.value)}
+              maxLength={40}
+            />
+          </SheetField>
+          <ExpiryField
+            label="Vigencia de concesión"
+            value={concessionExpiry}
+            onChange={setConcessionExpiry}
           />
-        </SheetField>
-        <ExpiryField
-          label="Vigencia de concesión"
-          value={concessionExpiry}
-          onChange={setConcessionExpiry}
-        />
-        <SheetField label="Número de póliza de seguro">
-          <input
-            value={insurancePolicy}
-            onChange={(e) => setInsurancePolicy(e.target.value)}
-            maxLength={40}
+          <SheetField label="Número de póliza de seguro">
+            <input
+              value={insurancePolicy}
+              onChange={(e) => setInsurancePolicy(e.target.value)}
+              maxLength={40}
+            />
+          </SheetField>
+          <ExpiryField
+            label="Vigencia de seguro"
+            value={insuranceExpiry}
+            onChange={setInsuranceExpiry}
           />
-        </SheetField>
-        <ExpiryField
-          label="Vigencia de seguro"
-          value={insuranceExpiry}
-          onChange={setInsuranceExpiry}
-        />
-        <ExpiryField
-          label="Vigencia de tarjeta de circulación"
-          value={circulationExpiry}
-          onChange={setCirculationExpiry}
-        />
-        <SheetSave
-          label={unit ? 'Guardar cambios' : 'Guardar unidad'}
-          busy={busy}
-          error={error}
-          onSave={save}
-        />
+          <ExpiryField
+            label="Vigencia de tarjeta de circulación"
+            value={circulationExpiry}
+            onChange={setCirculationExpiry}
+          />
+        </div>
         {unit && onDeleted && (
           <SheetDelete
             label="Eliminar unidad"
@@ -683,7 +741,19 @@ export function ChangeDriverSheet({
         : 'Confirmar regreso'
 
   return (
-    <BottomSheet title={`Cambiar chofer · ${unit.unit_number}`} onClose={onClose}>
+    <BottomSheet
+      title={`Cambiar chofer · ${unit.unit_number}`}
+      onClose={onClose}
+      footer={
+        <SheetSave
+          label={cta}
+          busy={busy}
+          disabled={mode !== 'regreso' && options.length === 0}
+          error={error}
+          onSave={save}
+        />
+      }
+    >
       <div className="sheet-form">
         <p className="sheet-hint">
           Chofer de planta: <b>{planta?.name ?? 'Sin asignar'}</b>
@@ -744,13 +814,6 @@ export function ChangeDriverSheet({
               </select>
             </SheetField>
           ))}
-        <SheetSave
-          label={cta}
-          busy={busy}
-          disabled={mode !== 'regreso' && options.length === 0}
-          error={error}
-          onSave={save}
-        />
       </div>
     </BottomSheet>
   )

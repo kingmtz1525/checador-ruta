@@ -82,7 +82,7 @@ export default function UnitsPage({ userId }: { userId: string }) {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por número, placas o chofer…"
+            placeholder="Buscar por número económico o placas..."
             aria-label="Buscar unidad"
             type="search"
           />
